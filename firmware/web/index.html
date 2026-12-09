@@ -18,6 +18,7 @@
   <div class="card">
     <div class="big" id="state">…</div>
     <div class="mut" id="summary"></div>
+    <a class="health" href="/settings/status" id="health" style="display:none"><span class="hd" id="hdot"></span><span id="htext"></span></a>
     <div class="row" style="margin-top:14px">
       <button id="on" onclick="act('on')">Power on</button>
       <button id="off" class="sec" onclick="act('shutdown')">Shut down</button>
@@ -49,6 +50,9 @@ async function update() {
   $('state').textContent = NAMES[s.state] || s.state;
   let sum = s.controllers + ' controller' + (s.controllers === 1 ? '' : 's') + ' connected';
   if (s.battery !== null) sum += ' · battery ' + s.battery + ' %';
+  const ao = s.auto_off || {};   // v11: turn off when not used
+  if (ao.in >= 0) sum += ao.in <= 60 ? ' · turning off in ' + ao.in + ' s (not used)'
+                                      : ' · turns off after ' + Math.ceil(ao.in / 60) + ' min without use';
   $('summary').textContent = sum;
   const w = s.wifi || {};
   $('wifinote').textContent = w.off_in >= 0
@@ -61,7 +65,7 @@ async function update() {
   const c = s.ctrls || [];
   $('ctrls').innerHTML = c.length ? c.map(x =>
     '<div class="item"><span class="dot' + (x.conn ? ' on' : '') + '"></span><div class="grow"><div class="name">' + esc(x.name) +
-    '</div><div class="mut">' + (x.conn ? 'connected' + (x.bat >= 0 ? ' · ' + x.bat + ' %' : '') : 'not connected') +
+    '</div><div class="mut">' + (x.conn ? 'connected' + batText(x) : 'not connected') +
     '</div></div><button class="small" data-addr="' + esc(x.addr) + '" data-name="' + esc(x.name) + '" onclick="forget(this)">Forget</button></div>'
   ).join('') : 'No controllers paired yet.';
 
@@ -86,6 +90,12 @@ async function update() {
   }
 }
 
+function batText(x) {   // v11: Xbox reports a level (full / medium / low / critical), not an exact %
+  let t = x.usb ? ' · USB powered' : x.lvl ? ' · battery ' + x.lvl : x.bat >= 0 ? ' · ' + x.bat + ' %' : '';
+  if (x.chg) t += ' · charging';
+  return t;
+}
+
 async function act(a) {
   $('msg').textContent = '';
   const r = await post('/api/' + a);
@@ -108,8 +118,26 @@ async function forget(b) {
 function forceOff() {
   if (confirm('Cut the power without shutting down? Unsaved games are lost.')) act('off');
 }
+// v11: one-line health summary (details on Settings -> Status)
+async function health() {
+  let d;
+  try { d = await (await fetch('/api/diag', { cache: 'no-store' })).json(); } catch (e) { return; }
+  const parts = [];
+  if (d.warn.length) parts.push(d.warn[0] + (d.warn.length > 1 ? ' (+' + (d.warn.length - 1) + ' more)' : ''));
+  else {
+    parts.push('All fine');
+    if (d.wifi.up) parts.push('Wi-Fi ' + bars(d.wifi.rssi));
+    parts.push('Pico up ' + duration(d.uptime));
+  }
+  $('hdot').className = 'hd' + (d.warn.length ? ' bad' : '');
+  $('htext').textContent = parts.join(' · ');
+  $('health').className = 'health' + (d.warn.length ? ' warn' : '');
+  $('health').style.display = '';
+}
 update();
+health();
 setInterval(update, 2000);
+setInterval(health, 10000);
 </script>
 </body>
 </html>

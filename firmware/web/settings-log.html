@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 log</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/settings">&lsaquo; Settings</a>
+  <h1>Log</h1>
+  <h2>Kept through power cuts</h2>
+  <pre class="log" id="kept" style="max-height:30vh">Loading…</pre>
+  <div class="mut" style="margin:-4px 0 14px">Problems, restarts, power on/off and updates, saved in the Pico's flash.
+    Times are seconds since that start of the Pico ("power controller starting" marks each start). <a href="#" onclick="clearKept();return false">Clear</a></div>
+  <h2>Since the Pico started</h2>
+  <pre class="log" id="log">Loading…</pre>
+  <div class="row">
+    <button class="sec" onclick="load()" id="reload">Refresh</button>
+    <button class="sec" onclick="copyLog()" id="copy">Copy</button>
+  </div>
+  <div id="msg" class="mut" style="margin-top:10px;min-height:20px">The last 16 KB of what the Pico did, newest at the
+    bottom. Kept through Pico self-restarts, cleared when the power supply is unplugged.</div>
+</main>
+<script src="/app.js"></script>
+<script>
+let text = '', kept = '';
+async function getText(url) {
+  const r = await api(url, { cache: 'no-store' });
+  return r && r.ok ? r.text() : null;
+}
+async function load() {
+  $('reload').disabled = true;
+  const k = await getText('/api/log_kept');   // one after the other: the Pico copies them into one buffer
+  const t = await getText('/api/log');
+  $('reload').disabled = false;
+  kept = k || '';
+  $('kept').textContent = k === null ? 'Could not load' : (k || '(nothing yet)');
+  $('kept').scrollTop = $('kept').scrollHeight;
+  text = t || '';
+  $('log').textContent = t === null ? 'Could not load the log' : (t || '(empty)');
+  $('log').scrollTop = $('log').scrollHeight;
+}
+async function clearKept() {
+  if (!confirm('Clear the lines kept through power cuts?')) return;
+  const r = await post('/api/log_kept/clear');
+  if (r && r.ok) load();
+}
+async function copyLog() {
+  const all = '--- kept through power cuts ---\n' + kept + '\n--- since the Pico started ---\n' + text;
+  try { await navigator.clipboard.writeText(all); $('copy').textContent = 'Copied ✓'; }
+  catch (e) {   // http pages may not get the clipboard API: fall back to a hidden text field
+    const ta = document.createElement('textarea');
+    ta.value = all; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); $('copy').textContent = 'Copied ✓'; } catch (e2) { $('copy').textContent = 'Copy failed'; }
+    ta.remove();
+  }
+  setTimeout(() => { $('copy').textContent = 'Copy'; }, 2000);
+}
+load();
+</script>
+</body>
+</html>

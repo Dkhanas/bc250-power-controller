@@ -9,8 +9,8 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v10.uf2` – normal firmware (phone page, no Home Assistant).
-   - `bc250_power_v10_ha.uf2` – the same plus **Home Assistant** (MQTT). Only if you run Home Assistant.
+   - `bc250_power_v11.uf2` – normal firmware (phone page, no Home Assistant).
+   - `bc250_power_v11_ha.uf2` – the same plus **Home Assistant** (MQTT). Only if you run Home Assistant.
 
    You can switch between the two at any time; settings and paired controllers stay.
 4. **First time with v9:** leave it plugged in for **10 seconds**. The firmware sets up the two firmware slots that
@@ -40,6 +40,7 @@ choose the new `bc250_power_vX.uf2` (or `…_ha.uf2`), tap **Update firmware**. 
 | BT controller button | BC-250 USB suspended | USB remote wake-up |
 | PSU on but TPM never goes high | starting | PSU off after 180 s |
 | SteamOS ignores the key for 90 s | stopping | back to running (press again or hold) |
+| No controller input for the set time (Settings → "Turn off when not used") | running | Controllers rumble, 1 min later USB **Power** key → clean shutdown (v11; default Never) |
 
 Short press while the board is still booting is ignored on purpose (hold 5 s to abort).
 v9: a single click acts 0.4 s after you let go (`DOUBLE_CLICK_MS`), because the Pico waits to see whether a second
@@ -58,8 +59,8 @@ PSU on only), lit from 8 s ("release = Wi-Fi on", PSU off only).
 - **Safety restart** every 6 h in standby with nothing connected; hardware watchdog while the PSU is off.
 
 **Wi-Fi (v8, optional):** phone page at `http://bc250.local` (power, controllers, pairing) and Home Assistant,
-set up from your phone through the `BC250-setup` Wi-Fi. Off by default: hold the case button 8 s (console off)
-to turn it on, or choose another mode in Settings. See the v8 section below.
+set up from your phone through the `BC250-setup` Wi-Fi. By default (v11) Wi-Fi runs only while the console is off;
+holding the case button 8 s (console off) turns it on for 30 min in any mode. Other modes in Settings. See the v8 section below.
 **Low battery (v8):** DualSense / DualShock at ≤20 % rumble briefly (every 10 min) and the LED blinks dark every 3 s.
 
 **Controllers - up to 4 at once, the BC-250 sees the real controllers:**
@@ -93,7 +94,9 @@ After that, pressing the PS/Xbox/Home button wakes the BC-250.
 When the BC-250 shuts down, the Pico disconnects the controllers so they go to sleep. For 20 s after power-off, reconnecting controllers are dropped instead of waking the board (stops an instant re-power).
 
 ## SteamOS check
-Your plan already sets `HandlePowerKey=poweroff`. To confirm the key arrives: `sudo evtest` → pick the "BC-250 Power Controller" or "Microsoft Controller" device → short-press the case button → you should see `KEY_POWER`. If it shows but nothing happens, check `journalctl -u systemd-logind` for the power key and any inhibitor (`systemd-inhibit --list`).
+Run the SteamOS setup once ([`../steamos/`](../steamos/README.md), one command): KDE and Steam hold the power key, so it
+adds a listener that powers off on the Pico's key (plus logind power key = power off, sleep masked). `bc250 check` shows
+whether it's in place. To confirm the key arrives: `sudo evtest` → pick the "BC-250 Power Controller" or "Microsoft Controller" device → short-press the case button → you should see `KEY_POWER`. If it shows but nothing happens, check `journalctl -u systemd-logind` for the power key and any inhibitor (`systemd-inhibit --list`).
 
 ## Settings
 All timings, pins, LED brightness and the controller limit are in `src/config.h`. Defaults:
@@ -235,7 +238,7 @@ The Pico 2 W's Wi-Fi is now used. Nothing secret is in the code or the repo: set
 
 ### Set up Wi-Fi (once, from your phone)
 0. **Turn Wi-Fi on:** console off, **hold the case button 8 s** until the LED stays lit, release.
-   (Wi-Fi is off by default, see "When Wi-Fi is on" below.)
+   (From v11 Wi-Fi is on by default whenever the console is off, so this step is only needed in other modes.)
 1. On your phone, open the Wi-Fi settings and tap **`BC250-setup`** (no password). This network only exists while the
    Pico isn't set up yet.
 2. **The setup page opens by itself** (captive portal). If it doesn't, open any web address, or `http://192.168.4.1`.
@@ -252,8 +255,8 @@ If the saved network can't be reached for 5 minutes (wrong password, new router)
 ### When Wi-Fi is on (Settings → "Wi-Fi is on")
 | Mode | Wi-Fi runs | Good for |
 |---|---|---|
-| **Only when I turn it on** (default) | after holding the case button 8 s (console off); off again 30 min after the page was last used | rarely using the page; nothing runs in the background |
-| **Only while the console is off** | whenever the console is off; off 15 s after it switches on | power on from the phone / Home Assistant, never disturbing controllers during play |
+| **Only when I turn it on** (default up to v10) | after holding the case button 8 s (console off); off again 30 min after the page was last used | rarely using the page; nothing runs in the background |
+| **Only while the console is off** (default from v11) | whenever the console is off; off 15 s after it switches on | power on from the phone / Home Assistant, never disturbing controllers during play |
 | **Always** | always | page and Home Assistant always reachable |
 | **Never** | never | no Wi-Fi at all |
 
@@ -268,11 +271,14 @@ the page. From v9 the same happens by itself when the Pico gets power (PSU plugg
   **+ Pair a new controller** opens the 60 s pairing window and shows a countdown and the result
   ("✓ DualSense paired"). **Forget** removes a controller, which then needs pairing again.
 - Bottom: **Settings** (Wi-Fi network from a list, PIN, Home Assistant) and **Force off** (asks first).
+  From v11 Settings is a short menu showing each current value, with one page per section: Wi-Fi, Turn off when not
+  used, PIN, Home Assistant (HA firmware only), Firmware (`/settings/wifi`, `/settings/power`, `/settings/pin`,
+  `/settings/ha`, `/settings/firmware`). Each page has its own Save and only sends its own fields.
 - **PIN** (optional, in Settings): then the buttons and settings ask for it once per phone. Without it, anyone on
   your Wi-Fi can use the buttons.
 - If `bc250.local` doesn't open (some Android phones), use the address shown in your router's device list ("bc250").
 
-### Home Assistant (optional, `bc250_power_v10_ha.uf2` only)
+### Home Assistant (optional, `bc250_power_v11_ha.uf2` only)
 Needs the Home Assistant firmware file; the normal one has no MQTT code and no Home Assistant section in Settings.
 Home Assistant itself can run on a Raspberry Pi 5 (Home Assistant OS); add the **Mosquitto broker** add-on and the
 **MQTT** integration. For Apple Home, add Home Assistant's **HomeKit Bridge** integration and include the BC-250's
@@ -286,7 +292,9 @@ Topics: `bc250/<id>/state` (JSON), `bc250/<id>/cmd/power|force_off|pair`, `bc250
 ### Low-battery warning
 For DualSense / DualShock (they report their battery): at **20 % or less** the controller **rumbles briefly**
 (again every 10 min) and the **button LED blinks dark briefly every 3 s** while the console is on.
-Xbox / Switch Pro / 8BitDo don't report battery to the Pico.
+Switch Pro / 8BitDo don't report battery to the Pico. **Xbox (v11):** shows a level - full / medium / low / critical
+- plus "charging" or "USB powered" (the controller only reports those four steps; for the summary and Home Assistant
+they count as 100 / 70 / 40 / 10 %). Critical triggers the low-battery warning too.
 
 ### Also possible from the BC-250 (log port, no controller connected)
 `echo 'wifi NETWORK|PASSWORD' | sudo tee /dev/ttyACM0`, `wifi on` (turn on now, 30 min),
@@ -415,3 +423,103 @@ part. The v5 self-repair didn't notice, because it only counted Classic connecti
 - Setting: `BT_LE_FAILS_MAX` in `src/config.h`.
 - Workaround on v9: with the controller off, run `sudo cat /dev/ttyACM0` in one window and
   `echo r | sudo tee /dev/ttyACM0` in a second, then press Xbox.
+
+## v11 changes (9 Dec 2026) - turn off when not used
+New setting **Settings → "Turn off when not used"**: Never (default), 15 min, 30 min, 1 h, 2 h or 3 h.
+When the console is on and no controller has been used for that long, the Pico shuts it down the clean way, exactly like
+a short press of the case button (USB power key → SteamOS shuts down → PSU off).
+- **What counts as use:** a controller button, a stick or trigger moved clearly (small drift and noise don't count,
+  `AUTO_OFF_AXIS_MOVE`), a controller connecting, the case button, **the phone page being open** (it asks the Pico for
+  its status every 2 s; a browser tab in the background may also keep counting), and **an SSH session** with the
+  SteamOS setup from [`../steamos/`](../steamos/README.md) installed on the BC-250 (sends `busy` every minute). The count starts when the console is up (TPM high)
+  and starts over whenever the setting is changed.
+- **Warning:** 1 minute before (`AUTO_OFF_WARN_MS`), every connected controller rumbles. Touch anything and it keeps
+  running; the log says `auto-off: used again - not turning off`.
+- **Otherwise the Pico only sees the Bluetooth controllers.** Keyboard, mouse, a wired controller on the BC-250, or a film
+  playing don't count, so with those the console shuts down after the set time anyway. Choose Never or a long time if
+  you use it like that. With no controller connected the count runs too (that is "not used").
+- If SteamOS ignores the power key (90 s), the console stays on and the count starts over.
+- The main page shows the time left (`turns off after N min without use`, the last minute in seconds).
+- **Phone page / SSH:** the page only reaches the Pico while its Wi-Fi is on, which in the default mode ("Only while
+  the console is off") isn't the case during use. The SSH helper uses the USB log port (only there while no controller
+  is connected), else Wi-Fi; with a controller connected and Wi-Fi off it can't get through.
+- **Log port:** `autooff 60` (minutes, 1-1440), `autooff off`, `busy` (counts as use now). Log lines: `auto-off: not used for 59 min - turning off
+  in 60 s unless a controller is used`, `auto-off: not used for 60 min - shutting down`.
+- API: `/api/busy` (GET or POST, no PIN) counts as use; `/api/settings` has `auto_off` (minutes, 0 = never; also accepted in POST); `/api/status` has
+  `auto_off: {min, in}` (`in` = seconds left, -1 = not counting).
+- The setting sits in the settings record's spare bytes, so all saved settings stay when updating from v8-v10.
+- Settings: `AUTO_OFF_WARN_MS`, `AUTO_OFF_AXIS_MOVE`, `AUTO_OFF_MAX_MIN` in `src/config.h`.
+
+### Wi-Fi default: only while the console is off
+A fresh Pico (nothing saved) now uses **Only while the console is off**: Wi-Fi runs whenever the console is off
+(page and Home Assistant reachable, "Power on" from the phone works) and goes off 15 s after the console switches on,
+so it never shares the radio with the controllers during play. Before v11 the default was "Only when I turn it on".
+A Pico that already has a saved mode keeps it: change it once in Settings → "Wi-Fi is on".
+
+### Go back to the previous firmware
+**Settings → Firmware → Go back to vX.** After an update, the firmware from before it stays in the other slot until
+the next update overwrites it. The button starts that one again (console off, PIN if set, about 20 s):
+- The Pico checks the other slot first: a BC-250 firmware with web update, for this chip, and one that has run before
+  (a firmware that was rejected while on trial can't be started, so the button isn't offered then). The page shows
+  its version (read from the image header), e.g. `v10` or `v10-ha`.
+- Then it erases the first 4 KB of the running slot, so the bootrom no longer finds the newer firmware, and restarts
+  into the other slot. **The newer firmware is gone after that**: install its `.uf2` again to return to it.
+- Going back to v9/v10: those don't know about going back, so their page simply shows their version afterwards.
+- API: `POST /api/rollback` (PIN, console off); `/api/status` → `fw.prev: {version, slot, ok, why}`.
+  Log: `going back to the previous firmware v10 (slot A) - v11 in slot B is removed`.
+- Going back by file still works too: install the older `.uf2` from the page as an update.
+
+### Fix: pages larger than the send buffer
+Before, each page went out in one piece; a page bigger than the network send buffer (11.4 KB) arrived empty
+(`ERR_CONTENT_LENGTH_MISMATCH`). The Settings page passed that size in v11. Pages are now sent in pieces as the
+browser acknowledges them, whatever their size.
+
+### Settings split into pages
+The Settings page had grown too long. It is now a menu (current value of each section) with one page per section:
+Wi-Fi, Turn off when not used, PIN, Home Assistant (only with the HA firmware) and Firmware. Each has its own Save and
+sends only its own fields (the Pico already accepted partial saves). Files: `web/settings.html` (menu) and
+`web/settings-<section>.html`; the Pico serves `/settings/<section>`. Shared helpers in `web/app.js`.
+
+### Status, log and smaller improvements to the pages
+- **Settings → Status:** firmware, console state, uptime, Pico self-restarts; Bluetooth (working / not ready, when the
+  radio last answered, connects and failed connects, repairs, restored pairing keys); Wi-Fi (network, address,
+  signal); Home Assistant broker connected or not. Refreshes every 5 s. When something needs attention (Bluetooth not
+  ready or repairs gave up, weak Wi-Fi below -80 dBm, Home Assistant set but not connected), the menu shows a red dot
+  and the first warning. API: `GET /api/diag` (no PIN).
+- **Settings → Log:** the Pico's 16 KB event log in the browser, newest at the bottom, with Refresh and Copy - no
+  Konsole, `sudo` or disconnected controllers needed. API: `GET /api/log` (PIN, plain text).
+- **Wi-Fi page:** signal bars and a lock for each network in the list, the Pico's address and signal, Show/Hide for
+  the password. "Wi-Fi is on" saves as soon as you pick it.
+- **Turn off when not used:** saves as soon as you pick it (no Save button). The menu shows the countdown while the
+  console runs ("Turns off in 42 min unless used").
+- **Home Assistant page:** **Test connection** tries the broker with what you typed, without saving: "Connected ✓",
+  "Wrong user or password", "Address not found" or "No answer - check the address and port" (10 s). An empty password
+  field uses the saved password. API: `POST /api/mqtt_test` (PIN), then `GET /api/mqtt_test` for the result.
+- **PIN:** digits only, 4-15 (checked on the page and by the Pico; PINs set before stay valid).
+- Leaving a page with typed but unsaved changes asks first.
+- **Firmware update progress:** one bar over three steps - **Send** (real upload progress, speed and time left),
+  **Restart** (counts down the usual ~20 s, says so when it takes longer), **Check** (the new firmware's trial, ~10 s) -
+  with a spinner, ending in "Updated to vX ✓" or what went wrong. "Go back" shows Restart and Check the same way.
+- **Main page:** one line under the controller count sums up the Status page - "All fine · Wi-Fi ▂▄▆ · Pico up 2 h", or
+  a red dot and the first warning. Tap it for the Status page. Checked every 10 s.
+
+### Xbox battery
+The Xbox controller sends its battery now and then (report 4), and Bluepad32 clears its data before every report, so
+the value was overwritten with "unknown" right away. It was also read wrongly: that byte isn't a 0-255 level but flags
+(online, charging, power source: USB / AA batteries / Play & Charge, level 0-3; see xpadneo `docs/reports`). The Pico
+now keeps the last battery report and decodes it: the controller list shows "battery medium", "battery low ·
+charging" or "USB powered". A controller connecting to a slot no longer shows the previous controller's battery.
+
+### Important log lines kept through power cuts
+The 16 KB log lives in RAM and is lost when the PSU is unplugged. The important lines - problems, restarts and their
+reason, PSU on/off, updates, "going back", auto-off shutdowns - are now also saved to flash and shown on
+**Settings → Log → Kept through power cuts** (about 4 KB, oldest dropped first; **Clear** empties it).
+- Where: one 4 KB flash sector right after firmware slot B (`PICO_FLASH_SIZE_BYTES - 16 KB`), outside both slots and
+  outside the Bluetooth / settings storage. The build checks both (`_Static_assert`). Updates over the page or USB
+  don't touch it.
+- Flash wear: a burst of lines is written 3 s after its last line, at most once a minute (once an hour after 20
+  writes since the Pico started). A line that repeats (e.g. an MQTT retry every 30 s) is kept once with a count
+  ("(100 times)") and only costs a write per hour. Start notes ("power controller starting") also wait up to an hour.
+- A self-restart writes the kept lines first, so its reason survives. A power cut can lose the last minute.
+- Times are seconds since that start of the Pico ("power controller starting" marks each start).
+- API: `GET /api/log_kept` (PIN, plain text), `POST /api/log_kept/clear` (PIN).

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 PIN</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/settings">&lsaquo; Settings</a>
+  <h1>PIN</h1>
+  <div class="card">
+    <div class="mut" id="pinnow"></div>
+    <label for="pin">New PIN</label><input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="15" autocomplete="new-password" placeholder="4-15 digits">
+    <div class="chk"><input type="checkbox" id="pinclear"><label for="pinclear" style="margin:0">Remove the PIN</label></div>
+    <div class="mut" style="margin-top:10px">With a PIN, the buttons and settings ask for it once per phone or browser.</div>
+  </div>
+  <button onclick="save()" id="save">Save</button>
+  <div id="msg" class="mut" style="margin-top:10px;min-height:20px"></div>
+</main>
+<script src="/app.js"></script>
+<script>
+function show(set) { $('pinnow').textContent = set ? 'A PIN is set.' : 'No PIN: anyone on your network can use the buttons.'; }
+async function load() { const cur = await loadSettings('msg'); if (cur) show(cur.pin); }
+async function save() {
+  const p = $('pin').value, clear = $('pinclear').checked;
+  if (!p && !clear) { $('msg').className = 'mut'; $('msg').textContent = 'Type a new PIN, or tick "Remove the PIN".'; return; }
+  if (!clear && !/^[0-9]{4,15}$/.test(p)) { $('msg').className = 'bad'; $('msg').textContent = 'The PIN must be 4-15 digits.'; return; }
+  if (await saveSettings({ pin: p, pin_clear: clear ? '1' : '' }, 'save', 'msg')) {
+    if (clear) setPin(''); else setPin(p);
+    show(!clear);
+    $('pin').value = ''; $('pinclear').checked = false;
+    markClean();
+  }
+}
+trackDirty(['pin', 'pinclear']);
+load();
+</script>
+</body>
+</html>

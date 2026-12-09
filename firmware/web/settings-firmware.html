@@ -1,0 +1,229 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 firmware</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/settings">&lsaquo; Settings</a>
+  <h1>Firmware</h1>
+  <div class="card">
+    <div class="mut" id="fwnow">…</div>
+    <div id="fwmsg" style="margin-top:8px"></div>
+    <div id="fwup" style="display:none">
+      <label for="fwfile">New firmware (.uf2)</label>
+      <input id="fwfile" type="file" accept=".uf2">
+      <div class="mut" style="margin-top:6px">From the GitHub Release: <b>bc250_power_vX.uf2</b>
+        (or <b>…_ha.uf2</b> with Home Assistant). The console must be off. The Pico restarts (about 20 s); if the
+        new firmware doesn't start properly, it goes back to this one by itself. Settings and controllers stay.</div>
+      <button class="sec" id="fwgo" onclick="fwUpdate()" style="margin-top:12px">Update firmware</button>
+      <div class="prog" id="up" style="display:none">
+      <div class="steps" id="up_steps"></div>
+      <div class="bar" id="up_bar"><div id="up_fill"></div></div>
+      <div class="ptext"><span class="spin" id="up_spin"></span><span id="up_text"></span><span class="t" id="up_time"></span></div>
+    </div>
+    </div>
+  </div>
+  <div class="card" id="fwprev" style="display:none">
+    <h2>Previous firmware</h2>
+    <div class="mut" id="fwprevtxt"></div>
+    <button class="sec" id="fwback" onclick="fwBack()" style="margin-top:10px">Go back</button>
+    <div class="prog" id="bk" style="display:none">
+      <div class="steps" id="bk_steps"></div>
+      <div class="bar" id="bk_bar"><div id="bk_fill"></div></div>
+      <div class="ptext"><span class="spin" id="bk_spin"></span><span id="bk_text"></span><span class="t" id="bk_time"></span></div>
+    </div>
+  </div>
+</main>
+<script src="/app.js"></script>
+<script>
+// ---- v11: progress display (steps, one bar, spinner, time)
+function Prog(id, steps) {
+  const el = $(id);
+  el.style.display = '';
+  $(id + '_steps').innerHTML = steps.map((s, i) => '<span id="' + id + '_s' + i + '">' + (i + 1) + ' ' + s + '</span>').join('');
+  $(id + '_bar').className = 'bar';
+  const p = {
+    step(i) {
+      steps.forEach((_, k) => { $(id + '_s' + k).className = k < i ? 'done' : k === i ? 'now' : ''; });
+    },
+    set(pct, text, time) {
+      $(id + '_fill').style.width = Math.max(0, Math.min(100, pct)) + '%';
+      if (text !== undefined) $(id + '_text').textContent = text;
+      $(id + '_time').textContent = time || '';
+      $(id + '_spin').style.display = '';
+    },
+    end(ok, text) {
+      steps.forEach((_, k) => { $(id + '_s' + k).className = ok ? 'done' : $(id + '_s' + k).className; });
+      if (ok) $(id + '_fill').style.width = '100%';
+      $(id + '_bar').className = ok ? 'bar' : 'bar bad';
+      $(id + '_spin').style.display = 'none';
+      $(id + '_text').textContent = text;
+      $(id + '_text').className = ok ? 'ok' : 'bad';
+      $(id + '_time').textContent = '';
+    },
+    hide() { el.style.display = 'none'; $(id + '_text').className = ''; }
+  };
+  p.step(0);
+  return p;
+}
+function secs(s) { s = Math.max(0, Math.round(s)); return s >= 60 ? Math.floor(s / 60) + ' min ' + (s % 60) + ' s' : s + ' s'; }
+
+// Wait for the Pico to restart and answer again. The bar runs from `from` to `to` % over the usual time (`expect` s)
+// and slows down near the end if it takes longer. Returns the new /api/status, or null after 150 s.
+async function waitRestart(pr, beforeUptime, from, to, expect) {
+  const t0 = Date.now();
+  pr.set(from, 'Restarting the Pico…', 'about ' + secs(expect) + ' left');
+  await wait(3000);
+  while (Date.now() - t0 < 150000) {
+    const el = (Date.now() - t0) / 1000;
+    let s = null;
+    try { s = await (await fetch('/api/status', { cache: 'no-store' })).json(); } catch (e) {}
+    if (s && s.uptime < beforeUptime + el - 2) return s;   // it has restarted
+    const frac = el <= expect ? el / expect * 0.9 : 0.9 + 0.1 * (1 - Math.exp(-(el - expect) / 30));
+    pr.set(from + (to - from) * frac, 'Restarting the Pico…',
+           el <= expect ? 'about ' + secs(expect - el) + ' left' : 'taking longer than usual · ' + secs(el));
+    await wait(1000);
+  }
+  return null;
+}
+const NOT_BACK = 'The BC-250 page doesn\'t answer. Wait a minute and reload; if Wi-Fi is set to "only when I turn it on", hold the case button 8 s.';
+
+// ---- firmware update (v9)
+let fw = null;
+async function loadFw() {
+  let s;
+  try { s = await (await fetch('/api/status', { cache: 'no-store' })).json(); } catch (e) { return null; }
+  fw = s;
+  const f = s.fw || {};
+  $('fwnow').textContent = 'Running ' + s.version + (f.web_update ? ' (slot ' + f.slot + ')' : '') + '.';
+  $('fwmsg').textContent = f.msg || '';
+  $('fwmsg').className = /failed|didn't|went back/.test(f.msg || '') ? 'bad' : (/✓/.test(f.msg || '') ? 'ok' : 'mut');
+  if (!f.web_update) {
+    $('fwup').style.display = 'none';
+    $('fwmsg').className = 'mut';
+    $('fwmsg').textContent = (f.msg ? f.msg + ' ' : '') + 'Updating from here needs the two firmware slots. Copy ' +
+      'bc250_power_' + s.version.replace(/-ha$/, '') + (/-ha$/.test(s.version) ? '_ha' : '') + '.uf2 over USB once ' +
+      '(BOOTSEL) and leave the Pico plugged in for 10 s: it sets the slots up by itself.';
+  } else {
+    $('fwup').style.display = '';
+    $('fwgo').disabled = s.power === 'ON' || f.trial || f.busy;
+    if (s.power === 'ON') $('fwmsg').textContent = 'Switch the console off to update the firmware.';
+  }
+  // v11: the firmware from before the last update, still in the other slot
+  const p = f.prev;
+  if (f.web_update && p && (p.ok || p.version)) {
+    $('fwprev').style.display = '';
+    if (p.ok) {
+      $('fwprevtxt').textContent = p.version + ' is still in slot ' + p.slot + '. Going back removes ' +
+        s.version + '; to return to it, install its .uf2 again.';
+      $('fwback').style.display = '';
+      $('fwback').textContent = 'Go back to ' + p.version;
+      $('fwback').disabled = s.power === 'ON' || f.trial || f.busy;
+    } else {
+      $('fwprevtxt').textContent = 'Can\'t go back to ' + (p.version || 'it') + ': ' + p.why + '.';
+      $('fwback').style.display = 'none';
+    }
+  } else if (f.web_update) {
+    $('fwprev').style.display = 'none';
+  }
+  return s;
+}
+
+async function fwBack() {
+  const before = (await loadFw()) || fw;
+  const p = before.fw && before.fw.prev;
+  if (!p || !p.ok || $('fwback').disabled) return;
+  if (!confirm('Go back to ' + p.version + '? ' + before.version + ' is removed from the Pico (install its .uf2 again to return to it). The Pico restarts, about 20 s.')) return;
+  $('fwback').disabled = true; $('fwgo').disabled = true;
+  const pr = Prog('bk', ['Restart', 'Check']);
+  pr.set(2, 'Asking the Pico…');
+  const r = await post('/api/rollback');
+  let j = {};
+  try { j = r ? await r.json() : {}; } catch (e) {}
+  if (!r || !r.ok) {
+    pr.end(false, j.msg || ('Failed' + (r ? ' (' + r.status + ')' : '')));
+    await loadFw();
+    return;
+  }
+  const s = await waitRestart(pr, before.uptime, 5, 90, 20);
+  if (!s) { pr.end(false, NOT_BACK); return; }
+  pr.step(1);
+  pr.set(95, 'Checking…');
+  await loadFw();
+  $('fwmsg').textContent = '';
+  pr.end(s.version === p.version, s.version === p.version ? 'Now running ' + s.version + ' ✓'
+                                                         : 'The Pico restarted, but runs ' + s.version + '.');
+}
+
+function uploadFile(file, onProg) {
+  return new Promise(res => {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/update');
+    x.setRequestHeader('X-PIN', pin());
+    x.setRequestHeader('Content-Type', 'application/octet-stream');
+    x.upload.onprogress = e => { if (e.lengthComputable && onProg) onProg(e.loaded, e.total); };
+    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} res({ status: x.status, j: j }); };
+    x.onerror = () => res({ status: 0, j: {} });
+    x.send(file);
+  });
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+
+async function fwUpdate() {
+  const file = $('fwfile').files[0];
+  if (!file) { $('fwfile').click(); return; }
+  if (!/\.uf2$/i.test(file.name) || file.size % 512) { alert('Choose a .uf2 firmware file.'); return; }
+  const haNow = /-ha$/.test(fw.version), haFile = /_ha\.uf2$/i.test(file.name);
+  if (haNow !== haFile && !confirm(haFile ? 'This is the Home Assistant firmware - install it?'
+                                          : 'This firmware has no Home Assistant (you run the Home Assistant one) - install it?')) return;
+  const before = (await loadFw()) || fw;
+  if ($('fwgo').disabled) return;   // console on / update busy (loadFw says why)
+  $('fwgo').disabled = true;
+  $('fwmsg').textContent = '';
+  const pr = Prog('up', ['Send', 'Restart', 'Check']);
+  const kb = Math.round(file.size / 1024);
+  pr.set(0, 'Sending ' + file.name + '…');
+  const t0 = Date.now();
+  const onProg = (done, total) => {   // the Pico writes to flash as it receives, so this is the real speed
+    const el = (Date.now() - t0) / 1000, rate = done / Math.max(el, 0.1);
+    if (done >= total) { pr.set(58, 'Writing the last part to the Pico…'); return; }
+    pr.set(done / total * 58, 'Sending ' + Math.round(done / 1024) + ' of ' + kb + ' KB',
+           done > 20000 ? Math.round(rate / 1024) + ' KB/s · ' + secs((total - done) / rate) + ' left' : '');
+  };
+  let r = await uploadFile(file, onProg);
+  if (r.status === 403 && /PIN/.test(r.j.msg || '')) { setPin(prompt('PIN') || ''); r = await uploadFile(file, onProg); }
+  if (r.status !== 200) {
+    await loadFw();
+    pr.end(false, r.j.msg || (r.status ? 'Update failed (' + r.status + ')' :
+      'The upload broke off. ' + ((fw && fw.fw && fw.fw.msg) || 'Try again.')));
+    $('fwgo').disabled = false;
+    return;
+  }
+  // Restarting: wait until the Pico answers again
+  pr.step(1);
+  let s = await waitRestart(pr, before.uptime, 60, 85, 20);
+  if (!s) { pr.end(false, NOT_BACK); return; }
+  // The new firmware runs on trial and keeps itself once Bluetooth works (about 10 s)
+  pr.step(2);
+  const t1 = Date.now();
+  while (s && s.fw && s.fw.trial && Date.now() - t1 < 90000) {
+    const el = (Date.now() - t1) / 1000;
+    pr.set(85 + 14 * Math.min(1, el / 12), 'Checking ' + s.version + '…',
+           el < 12 ? 'about ' + secs(12 - el) + ' left' : secs(el));
+    await wait(1500);
+    try { s = await (await fetch('/api/status', { cache: 'no-store' })).json(); } catch (e) {}
+  }
+  s = await loadFw();
+  const msg = (s && s.fw && s.fw.msg) || '';
+  const ok = /✓/.test(msg) || (s && s.fw && !s.fw.trial && !/didn't|went back/.test(msg));
+  $('fwmsg').textContent = '';
+  pr.end(ok, msg || (s ? 'Running ' + s.version : NOT_BACK));
+}
+loadFw();
+</script>
+</body>
+</html>

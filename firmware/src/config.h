@@ -123,6 +123,15 @@
 #define OTA_BUY_AFTER_MS        10000
 #define OTA_BUY_DEADLINE_MS     60000
 
+// ---------------------------------------------------------------- turn off when not used (v11, Settings page)
+// The time itself is a setting (Settings -> "Turn off when not used", or `autooff MIN` on the log port; 0 = never).
+// "Used" = a controller button press, a stick / trigger moved more than AUTO_OFF_AXIS_MOVE, a controller connecting,
+// the case button. AUTO_OFF_WARN_MS before the shutdown, connected controllers rumble; touching anything cancels.
+// The shutdown is the clean one (USB power key), as a short press of the case button.
+#define AUTO_OFF_WARN_MS        60000
+#define AUTO_OFF_AXIS_MOVE      60      // sticks: -512..511, triggers: 0..1023
+#define AUTO_OFF_MAX_MIN        1440    // longest accepted setting (24 h)
+
 // ---------------------------------------------------------------- when Wi-Fi runs (v8, Settings page)
 // Mode "only when turned on" (default): hold the case button WIFI_HOLD_MS with the console off and release
 // (LED stays lit = release now). Wi-Fi then stays on until the page hasn't been used for WIFI_REQUEST_MS.

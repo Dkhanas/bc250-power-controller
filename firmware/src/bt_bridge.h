@@ -10,6 +10,7 @@
 extern volatile uint32_t bt_ev_connected;      // a controller became ready
 extern volatile uint32_t bt_ev_system_button;  // PS / Xbox / Home button pressed
 extern volatile uint32_t bt_ev_activity;       // any button pressed
+extern volatile uint32_t bt_ev_input;          // v11: button pressed or stick / trigger moved (auto-off)
 
 void bt_bridge_start(void);            // once, after cyw43_arch_init()
 void bt_disconnect_all(void);          // drop every controller (they go to sleep)
@@ -21,6 +22,15 @@ void bt_native_task(uint32_t now_ms);  // feature-report fetching + USB -> contr
 // the board running. Returns false only if that keeps failing.
 bool bt_health_task(uint32_t now_ms);
 void bt_health_status(uint32_t now_ms, char* buf, int len);   // one-line summary for the log
+typedef struct {            // v11: the same, for the web status page
+    bool ready;             // stack up and working
+    uint32_t last_ok_s;     // seconds since the radio last answered the health check (0 = never/now)
+    uint32_t conn_try, conn_fail;
+    uint32_t repairs_ok, repairs;   // Bluetooth-only restarts that helped / all
+    uint32_t keys_restored;
+    bool gave_up;           // repairs didn't help: Pico restarts after the next power-off
+} bt_health_t;
+void bt_health_info(uint32_t now_ms, bt_health_t* h);
 bool bt_restarting(void);      // Bluetooth restart in progress (don't touch the CYW43 chip)
 bool bt_stack_ready(void);     // Bluetooth stack up and working (v9: a new firmware is kept only then)
 
@@ -34,6 +44,9 @@ typedef struct {
     char addr[18];     // "AA:BB:CC:DD:EE:FF"
     char name[24];
     bool connected;
+    char level[10];    // v11: Xbox: "full" / "medium" / "low" / "critical" ("" = battery is an exact %)
+    bool charging;     // v11: Xbox: charging
+    bool usb;          // v11: Xbox: powered by the cable
     int battery;       // %, -1 = unknown / not connected
 } bt_ctrl_info_t;
 int bt_controllers(bt_ctrl_info_t* out, int max);   // controllers paired with the Pico

@@ -19,6 +19,7 @@
 #include "pico/cyw43_arch.h"
 #include "pico/unique_id.h"
 #include "settings.h"
+#include "log.h"
 
 #if BC250_HA
 #define FW_VERSION BC250_FW_VERSION "-ha"   // with Home Assistant (bc250_power_ha.uf2)
@@ -429,8 +430,10 @@ static int status_json(char* b, int n) {
     for (int i = 0; i < nc && k < n - 120; i++) {
         char nm[60];
         json_str(nm, sizeof(nm), c[i].name);
-        k += snprintf(b + k, (size_t)(n - k), "%s{\"addr\":\"%s\",\"name\":%s,\"conn\":%s,\"bat\":%d}", i ? "," : "",
-                      c[i].addr, nm, c[i].connected ? "true" : "false", c[i].battery);
+        k += snprintf(b + k, (size_t)(n - k),
+                      "%s{\"addr\":\"%s\",\"name\":%s,\"conn\":%s,\"bat\":%d,\"lvl\":\"%s\",\"chg\":%s,\"usb\":%s}",
+                      i ? "," : "", c[i].addr, nm, c[i].connected ? "true" : "false", c[i].battery, c[i].level,
+                      c[i].charging ? "true" : "false", c[i].usb ? "true" : "false");
     }
     bt_pair_info_t pi;
     bt_pairing_info(&pi);
@@ -438,11 +441,12 @@ static int status_json(char* b, int n) {
     json_str(pn, sizeof(pn), pi.name);
     k += snprintf(b + k, (size_t)(n - k),
                   "],\"pair\":{\"active\":%s,\"left\":%d,\"seq\":%lu,\"result\":\"%s\",\"name\":%s},\"setup\":%s,"
-                  "\"wifi\":{\"mode\":%u,\"off_in\":%ld},\"version\":\"%s\",",
+                  "\"wifi\":{\"mode\":%u,\"off_in\":%ld},\"auto_off\":{\"min\":%d,\"in\":%ld},\"version\":\"%s\",",
                   pi.active ? "true" : "false", pi.left_s, (unsigned long)pi.seq, pi.result, pn, ap_on ? "true" : "false",
                   settings.wifi_mode,
                   (settings.wifi_mode != WIFI_MODE_ALWAYS && req_active(now_ms_net()))
                       ? (long)((req_until - now_ms_net()) / 1000) : -1L,
+                  s.auto_off_min, s.auto_off_in_s,
                   FW_VERSION);
     if (k < n - 1) k += ota_status_json(b + k, n - k);   // v9: firmware slot / update result
     if (k < n - 1) k += snprintf(b + k, (size_t)(n - k), "}");
@@ -549,9 +553,10 @@ static int settings_json(char* b, int n) {
     json_str(mu, sizeof(mu), settings.mqtt_user);
     return snprintf(b, (size_t)n,
                     "{\"setup\":%s,\"ssid\":%s,\"mqtt_host\":%s,\"mqtt_port\":%u,\"mqtt_user\":%s,\"mqtt_pass\":%s,\"pin\":%s,"
-                    "\"wifi_mode\":%u,\"ha\":%s}",
+                    "\"wifi_mode\":%u,\"auto_off\":%u,\"ha\":%s}",
                     ap_on ? "true" : "false", ss, mh, settings.mqtt_port, mu, settings.mqtt_pass[0] ? "true" : "false",
-                    settings.pin[0] ? "true" : "false", settings.wifi_mode, BC250_HA ? "true" : "false");
+                    settings.pin[0] ? "true" : "false", settings.wifi_mode, settings.auto_off_min,
+                    BC250_HA ? "true" : "false");
 }
 
 // Copy the url-decoded value of `key` from a x-www-form-urlencoded body. Returns false if the key is absent.
@@ -611,8 +616,20 @@ static void settings_apply(const char* body, char* msg, int mn) {
             snprintf(settings.mqtt_pass, sizeof(settings.mqtt_pass), "%s", v);
     }
     if (form_get(body, "wifi_mode", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1]) settings.wifi_mode = (uint8_t)(v[0] - '0');
+    if (form_get(body, "auto_off", v, sizeof(v)) && v[0]) {   // v11: minutes, 0 = never
+        char* e;
+        long m = strtol(v, &e, 10);
+        if (!*e && m >= 0 && m <= AUTO_OFF_MAX_MIN) settings.auto_off_min = (uint16_t)m;
+    }
     if (form_get(body, "pin_clear", v, sizeof(v)) && v[0] == '1') settings.pin[0] = 0;
-    else if (form_get(body, "pin", v, sizeof(v)) && v[0]) snprintf(settings.pin, sizeof(settings.pin), "%s", v);
+    else if (form_get(body, "pin", v, sizeof(v)) && v[0]) {
+        size_t l = strlen(v), d = strspn(v, "0123456789");   // v11: digits only, 4-15
+        if (d == l && l >= 4 && l < sizeof(settings.pin)) snprintf(settings.pin, sizeof(settings.pin), "%s", v);
+        else {
+            snprintf(msg, (size_t)mn, "The PIN must be 4-15 digits - nothing saved.");
+            return;
+        }
+    }
     settings_save();
     printf("bc250: web: settings saved%s\n", wifi_changed ? " (Wi-Fi changed)" : "");
     if (ap_on && settings.ssid[0])
@@ -631,6 +648,9 @@ typedef struct {
     uint16_t len;
     bool done;
     uint8_t idle;
+    // v11: embedded file still to send (streamed as the send buffer frees up; files can exceed TCP_SND_BUF)
+    const uint8_t* out;
+    uint32_t out_left;
     // v9: firmware upload (POST /api/update) - the body is streamed into flash by net_task, not kept here
     bool upload;
     struct pbuf* upq;          // received, not yet written (TCP window stays closed until written: flow control)
@@ -641,6 +661,7 @@ static hconn_t hc[HTTP_CONNS];
 
 static hconn_t* up_conn;        // the connection uploading a firmware (one at a time)
 static uint32_t reboot_at;      // restart into the new firmware then (0 = no)
+static bool reboot_back;        // v11: ... or go back to the previous firmware
 
 static void up_drop(hconn_t* c) {   // stop an upload on this connection (if any)
     if (c->upq) {
@@ -656,6 +677,8 @@ static void up_drop(hconn_t* c) {   // stop an upload on this connection (if any
 
 static void h_close(hconn_t* c) {
     up_drop(c);
+    c->out = NULL;
+    c->out_left = 0;
     if (!c->pcb) return;
     tcp_arg(c->pcb, NULL);
     tcp_recv(c->pcb, NULL);
@@ -687,12 +710,40 @@ static void h_send(hconn_t* c, int code, const char* type, const char* body, int
     c->done = true;
 }
 
-// Embedded file: sent straight from flash (no copy, so several files can load at once)
-static void h_send_asset(hconn_t* c, const web_asset_t* a) {
-    h_send_hdr(c, 200, a->type, (int)a->len, "Cache-Control: max-age=60\r\n");
-    tcp_write(c->pcb, a->data, (u16_t)a->len, 0);
-    tcp_output(c->pcb);
+// v11: queue as much of the pending file as the send buffer takes now; h_sent() calls it again as the
+// browser acknowledges data. (Before v11 the whole file went in one tcp_write, which fails with ERR_MEM -
+// header sent, no body - once a file is bigger than TCP_SND_BUF: the v11 settings page was.)
+static void h_pump(hconn_t* c) {
+    if (!c->pcb) return;
+    bool wrote = false;
+    while (c->out_left) {
+        u16_t room = tcp_sndbuf(c->pcb);
+        if (room == 0 || tcp_sndqueuelen(c->pcb) >= TCP_SND_QUEUELEN - 1) break;
+        u16_t n = c->out_left < room ? (u16_t)c->out_left : room;
+        if (n > TCP_MSS) n = TCP_MSS;   // one segment per write: keeps the queue length in check
+        err_t e = tcp_write(c->pcb, c->out, n, c->out_left > n ? TCP_WRITE_FLAG_MORE : 0);
+        if (e == ERR_MEM) break;            // try again on the next ack
+        if (e != ERR_OK) { c->out_left = 0; break; }
+        c->out += n;
+        c->out_left -= n;
+        wrote = true;
+    }
+    if (wrote) tcp_output(c->pcb);
+}
+
+// Data that stays put while it is sent (flash, or a buffer kept until the send ends), in pieces
+static void h_send_stream(hconn_t* c, const char* type, const uint8_t* d, uint32_t len, const char* extra) {
+    h_send_hdr(c, 200, type, (int)len, extra);
+    c->out = d;
+    c->out_left = len;
     c->done = true;
+    h_pump(c);
+    tcp_output(c->pcb);
+}
+
+// Embedded file: sent straight from flash (no copy, so several files can load at once), in pieces
+static void h_send_asset(hconn_t* c, const web_asset_t* a) {
+    h_send_stream(c, a->type, a->data, a->len, "Cache-Control: max-age=60\r\n");
 }
 
 static void h_redirect(hconn_t* c, const char* to) {
@@ -730,10 +781,69 @@ static bool host_is_me(const char* req) {
     return strncmp(h, "192.168.4.1", 11) == 0 && (h[11] == '\r' || h[11] == ':');
 }
 
-static char resp[2048];   // response buffer (lwIP callbacks run one at a time; keeps it off the small stack)
+// ---- v11: log for the web page (one copy at a time; kept until it has been sent)
+static char log_copy[LOG_SIZE];
+static bool log_copy_busy(void) {
+    for (int i = 0; i < HTTP_CONNS; i++)
+        if (hc[i].pcb && hc[i].out_left && hc[i].out >= (const uint8_t*)log_copy &&
+            hc[i].out < (const uint8_t*)log_copy + sizeof(log_copy))
+            return true;
+    return false;
+}
+
+static int mqtt_test_json(char* b, int n);
+static bool mqtt_test_start(const char* body, char* err, int en);
+static bool mqtt_up(void);
+
+// ---- v11: details for the status page
+static int diag_json(char* b, int n) {
+    app_status_t s;
+    app_get_status(&s);
+    uint32_t t = now_ms_net();
+    bt_health_t h;
+    memset(&h, 0, sizeof(h));
+    if (s.bt_on) bt_health_info(t, &h);
+    int32_t rssi = 0;
+    char ip[20] = "";
+    if (w == W_UP) {
+        cyw43_wifi_get_rssi(&cyw43_state, &rssi);
+        snprintf(ip, sizeof(ip), "%s", ip4addr_ntoa(netif_ip4_addr(sta_netif())));
+    }
+    char ss[80];
+    json_str(ss, sizeof(ss), settings.ssid);
+    bool mq_set = BC250_HA && settings.mqtt_host[0];
+    bool mq_ok = mq_set && mqtt_up();
+    // warnings for the menu dot: things that need attention, not normal states
+    char warn[300] = "";
+    int wk = 0;
+#define WARN(m) wk += snprintf(warn + wk, sizeof(warn) - (size_t)wk, "%s\"%s\"", wk ? "," : "", m)
+    if (!s.bt_on) WARN("Bluetooth didn't start");
+    else if (h.gave_up || s.bt_dead) WARN("Bluetooth repairs didn't help - the Pico restarts after the next power-off");
+    else if (!h.ready) WARN("Bluetooth isn't ready");
+    if (w == W_UP && rssi < -80) WARN("Weak Wi-Fi signal");
+    if (w == W_UP && mq_set && !mq_ok) WARN("Home Assistant: not connected to the broker");
+#undef WARN
+    return snprintf(b, (size_t)n,
+                    "{\"uptime\":%lu,\"state\":\"%s\",\"version\":\"%s\",\"restarts\":%lu,"
+                    "\"wifi\":{\"mode\":%u,\"ssid\":%s,\"up\":%s,\"ip\":\"%s\",\"rssi\":%ld,\"setup\":%s},"
+                    "\"mqtt\":{\"ha\":%s,\"set\":%s,\"connected\":%s},"
+                    "\"bt\":{\"on\":%s,\"ready\":%s,\"last_ok\":%lu,\"conn_try\":%lu,\"conn_fail\":%lu,"
+                    "\"repairs\":%lu,\"repairs_ok\":%lu,\"keys_restored\":%lu,\"gave_up\":%s},"
+                    "\"warn\":[%s]}",
+                    (unsigned long)s.uptime_s, s.state, FW_VERSION, (unsigned long)s.restarts, settings.wifi_mode, ss,
+                    w == W_UP ? "true" : "false", ip, (long)rssi, ap_on ? "true" : "false",
+                    BC250_HA ? "true" : "false", mq_set ? "true" : "false", mq_ok ? "true" : "false",
+                    s.bt_on ? "true" : "false", h.ready ? "true" : "false", (unsigned long)h.last_ok_s,
+                    (unsigned long)h.conn_try, (unsigned long)h.conn_fail, (unsigned long)h.repairs,
+                    (unsigned long)h.repairs_ok, (unsigned long)h.keys_restored,
+                    (h.gave_up || s.bt_dead) ? "true" : "false", warn);
+}
+
+static char resp[3072];   // response buffer (lwIP callbacks run one at a time; keeps it off the small stack)
 
 static void h_handle(hconn_t* c) {
     if (req_active(now_ms_net())) req_until = now_ms_net() + WIFI_REQUEST_MS;   // in use: keep it on
+    if (!ap_on) app_note_use();   // v11: the page is open (it polls every 2 s) - no auto-off meanwhile
     char method[8] = "", path[48] = "";
     sscanf(c->req, "%7s %47s", method, path);
     char* q = strchr(path, '?');
@@ -753,6 +863,11 @@ static void h_handle(hconn_t* c) {
         const web_asset_t* a = NULL;
         if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0) a = asset(ap_on ? "/setup.html" : "/index.html");
         else if (strcmp(path, "/settings") == 0) a = asset(ap_on ? "/setup.html" : "/settings.html");
+        else if (strncmp(path, "/settings/", 10) == 0 && !strchr(path + 10, '/') && !strchr(path + 10, '.')) {
+            char f[64];   // v11: one page per section, /settings/wifi -> settings-wifi.html
+            snprintf(f, sizeof(f), "/settings-%s.html", path + 10);
+            a = asset(ap_on ? "/setup.html" : f);
+        }
         else if (strcmp(path, "/setup") == 0) a = asset("/setup.html");
         else a = asset(path);
         if (a) h_send_asset(c, a);
@@ -762,12 +877,24 @@ static void h_handle(hconn_t* c) {
     }
 
     // ---- read-only API (no PIN)
+    if (strcmp(path, "/api/busy") == 0) {   // v11: "console in use" from the BC-250 (SSH helper); counted above
+        h_send(c, 200, "application/json", "{\"ok\":true}", 11);
+        return;
+    }
     if (get && strcmp(path, "/api/status") == 0) {
         h_send(c, 200, "application/json", resp, status_json(resp, sizeof(resp)));
         return;
     }
     if (get && strcmp(path, "/api/wifi_test") == 0) {   // result of the setup Wi-Fi check (no password in it)
         h_send(c, 200, "application/json", resp, wtest_json(resp, sizeof(resp)));
+        return;
+    }
+    if (get && strcmp(path, "/api/diag") == 0) {   // v11: status page
+        h_send(c, 200, "application/json", resp, diag_json(resp, sizeof(resp)));
+        return;
+    }
+    if (get && strcmp(path, "/api/mqtt_test") == 0) {   // v11: result of the Home Assistant connection test
+        h_send(c, 200, "application/json", resp, mqtt_test_json(resp, sizeof(resp)));
         return;
     }
     if (get && strcmp(path, "/api/networks") == 0) {
@@ -777,7 +904,9 @@ static void h_handle(hconn_t* c) {
 
     // ---- everything else needs POST (settings GET too) and the PIN, if one is set
     bool settings_get = get && strcmp(path, "/api/settings") == 0;
-    if (!post && !settings_get) {
+    bool log_get = get && strcmp(path, "/api/log") == 0;   // v11: the log can name networks and controllers
+    bool kept_get = get && strcmp(path, "/api/log_kept") == 0;   // v11: important lines kept in flash
+    if (!post && !settings_get && !log_get && !kept_get) {
         h_send(c, 405, "text/plain", "use POST", 8);
         return;
     }
@@ -789,6 +918,31 @@ static void h_handle(hconn_t* c) {
     }
     if (settings_get) {
         h_send(c, 200, "application/json", resp, settings_json(resp, sizeof(resp)));
+        return;
+    }
+    if (log_get || kept_get) {
+        if (log_copy_busy()) {
+            h_send(c, 409, "text/plain", "busy - try again", 16);
+            return;
+        }
+        uint32_t len = log_get ? log_snapshot(log_copy, sizeof(log_copy)) : log_kept(log_copy, sizeof(log_copy));
+        h_send_stream(c, "text/plain; charset=utf-8", (const uint8_t*)log_copy, len, NULL);
+        return;
+    }
+    if (strcmp(path, "/api/log_kept/clear") == 0) {   // v11
+        log_keep_clear();
+        printf("bc250: web: kept log lines cleared\n");
+        h_send(c, 200, "application/json", "{\"ok\":true}", 11);
+        return;
+    }
+    if (strcmp(path, "/api/mqtt_test") == 0) {   // v11: try the broker with the typed settings (not saved)
+        char err[120] = "";
+        if (mqtt_test_start(body, err, sizeof(err))) h_send(c, 200, "application/json", resp, mqtt_test_json(resp, sizeof(resp)));
+        else {
+            char js[140];
+            json_str(js, sizeof(js), err);
+            h_send(c, 409, "application/json", resp, snprintf(resp, sizeof(resp), "{\"ok\":false,\"msg\":%s}", js));
+        }
         return;
     }
     if (strcmp(path, "/api/settings") == 0) {
@@ -821,6 +975,29 @@ static void h_handle(hconn_t* c) {
         bool ok = form_get(body, "addr", addr, sizeof(addr)) && bt_forget(addr);
         if (ok) h_send(c, 200, "application/json", "{\"ok\":true}", 11);
         else h_send(c, 404, "text/plain", "unknown controller", 18);
+        return;
+    }
+    if (strcmp(path, "/api/rollback") == 0) {   // v11: go back to the firmware from before the last update
+        char m[160], js[200];
+        app_status_t st;
+        app_get_status(&st);
+        int code = 200;
+        if (ap_on && !settings.pin[0])
+            code = 403, snprintf(m, sizeof(m), "Not over the open setup Wi-Fi: connect the Pico to your network first");
+        else if (st.psu) code = 409, snprintf(m, sizeof(m), "Switch the console off first (the Pico restarts)");
+        else if (up_conn || reboot_at) code = 409, snprintf(m, sizeof(m), "An update is running");
+        else if (ota_rollback_check(m, sizeof(m))) code = 409;
+        json_str(js, sizeof(js), m);
+        h_send(c, code, "application/json", resp,
+               snprintf(resp, sizeof(resp), "{\"ok\":%s,\"msg\":%s}", code == 200 ? "true" : "false", js));
+        if (code == 200) {
+            printf("bc250: web: going back to the previous firmware\n");
+            reboot_back = true;
+            reboot_at = now_ms_net() + 1500;   // let the page get the answer first
+            if (!reboot_at) reboot_at = 1;
+        } else {
+            printf("bc250: web: going back refused - %s\n", m);
+        }
         return;
     }
     struct {
@@ -881,7 +1058,12 @@ static void up_start(hconn_t* c, struct pbuf* p, uint16_t n, const char* end) {
 }
 
 static void up_task(uint32_t t) {
-    if (reboot_at && (int32_t)(t - reboot_at) >= 0) ota_reboot();
+    if (reboot_at && (int32_t)(t - reboot_at) >= 0) {
+        if (reboot_back) ota_rollback_now();   // returns only if the previous firmware went away meanwhile
+        else ota_reboot();
+        reboot_at = 0;
+        reboot_back = false;
+    }
     hconn_t* c = up_conn;
     if (!c || !c->upload || !c->pcb) return;
     static uint8_t chunk[1024];
@@ -928,7 +1110,10 @@ static void up_task(uint32_t t) {
 static err_t h_sent(void* arg, struct tcp_pcb* pcb, u16_t len) {
     (void)len;
     hconn_t* c = arg;
-    if (c && c->done && tcp_sndqueuelen(pcb) == 0) h_close(c);
+    if (!c) return ERR_OK;
+    c->idle = 0;   // progress
+    if (c->out_left) h_pump(c);
+    if (c->done && !c->out_left && tcp_sndqueuelen(pcb) == 0) h_close(c);
     return ERR_OK;
 }
 
@@ -978,6 +1163,7 @@ static err_t h_recv(void* arg, struct tcp_pcb* pcb, struct pbuf* p, err_t err) {
 static err_t h_poll(void* arg, struct tcp_pcb* pcb) {
     (void)pcb;
     hconn_t* c = arg;
+    if (c && c->out_left) h_pump(c);         // v11: retry a send that found the buffer full
     if (c && ++c->idle >= 10) h_close(c);   // ~5 s without progress
     return ERR_OK;
 }
@@ -1201,6 +1387,113 @@ static void mq_dns_found(const char* name, const ip_addr_t* ip, void* arg) {
     mq_connect_ip();
 }
 
+// ---- v11: connection test for the settings page: a second, short-lived client with the typed settings
+enum { MT_IDLE, MT_RUN, MT_OK, MT_FAIL };
+static struct {
+    int st;
+    bool dns, free_pending;
+    char host[64], user[32], pass[64], id[24], msg[100];
+    uint16_t port;
+    ip_addr_t ip;
+    uint32_t until;
+    mqtt_client_t* cl;
+} mt;
+
+static bool mqtt_up(void) { return mq && mqtt_client_is_connected(mq); }
+
+static void mt_end(int st, const char* m) {
+    if (mt.st != MT_RUN) return;
+    mt.st = st;
+    snprintf(mt.msg, sizeof(mt.msg), "%s", m);
+    memset(mt.pass, 0, sizeof(mt.pass));
+    mt.free_pending = true;   // freed in mqtt_test_task, never inside the client's own callback
+    printf("bc250: mqtt test: %s\n", m);
+}
+
+static void mt_connected(mqtt_client_t* client, void* arg, mqtt_connection_status_t status) {
+    (void)client;
+    (void)arg;
+    if (status == MQTT_CONNECT_ACCEPTED) mt_end(MT_OK, "Connected ✓ - the broker accepted the login");
+    else if (status == MQTT_CONNECT_REFUSED_USERNAME_PASS || status == MQTT_CONNECT_REFUSED_NOT_AUTHORIZED_)
+        mt_end(MT_FAIL, "Wrong user or password");
+    else if (status == MQTT_CONNECT_REFUSED_IDENTIFIER || status == MQTT_CONNECT_REFUSED_PROTOCOL_VERSION ||
+             status == MQTT_CONNECT_REFUSED_SERVER)
+        mt_end(MT_FAIL, "The broker refused the connection");
+    else
+        mt_end(MT_FAIL, "No answer - check the address and port");
+}
+
+static void mt_connect(void) {
+    struct mqtt_connect_client_info_t ci;
+    memset(&ci, 0, sizeof(ci));
+    ci.client_id = mt.id;
+    ci.client_user = mt.user[0] ? mt.user : NULL;
+    ci.client_pass = mt.pass[0] ? mt.pass : NULL;
+    ci.keep_alive = 10;
+    if (mqtt_client_connect(mt.cl, &mt.ip, mt.port, mt_connected, NULL, &ci) != ERR_OK)
+        mt_end(MT_FAIL, "No answer - check the address and port");
+}
+
+static void mt_dns_found(const char* name, const ip_addr_t* ip, void* arg) {
+    (void)name;
+    (void)arg;
+    mt.dns = false;
+    if (mt.st != MT_RUN) return;
+    if (!ip) {
+        mt_end(MT_FAIL, "Address not found");
+        return;
+    }
+    mt.ip = *ip;
+    mt_connect();
+}
+
+static bool mqtt_test_start(const char* body, char* err, int en) {
+    if (mt.st == MT_RUN || mt.free_pending || mt.dns) return snprintf(err, (size_t)en, "A test is already running"), false;
+    if (w != W_UP) return snprintf(err, (size_t)en, "The Pico isn't on your Wi-Fi right now"), false;
+    char v[80];
+    memset(&mt, 0, sizeof(mt));
+    if (!form_get(body, "mqtt_host", mt.host, sizeof(mt.host)) || !mt.host[0])
+        return snprintf(err, (size_t)en, "Type the broker address first"), false;
+    mt.port = 1883;
+    if (form_get(body, "mqtt_port", v, sizeof(v))) {
+        int p = atoi(v);
+        if (p > 0 && p < 65536) mt.port = (uint16_t)p;
+    }
+    form_get(body, "mqtt_user", mt.user, sizeof(mt.user));
+    form_get(body, "mqtt_pass", mt.pass, sizeof(mt.pass));
+    if (!mt.pass[0] && strcmp(mt.user, settings.mqtt_user) == 0)   // "unchanged": the saved password
+        snprintf(mt.pass, sizeof(mt.pass), "%s", settings.mqtt_pass);
+    snprintf(mt.id, sizeof(mt.id), "%st", cid);
+    mt.cl = mqtt_client_new();
+    if (!mt.cl) return snprintf(err, (size_t)en, "Out of memory - try again"), false;
+    mt.st = MT_RUN;
+    mt.until = now_ms_net() + 10000;
+    snprintf(mt.msg, sizeof(mt.msg), "Testing %s:%u…", mt.host, mt.port);
+    printf("bc250: mqtt test: %s:%u%s\n", mt.host, mt.port, mt.user[0] ? " (with login)" : "");
+    err_t e = dns_gethostbyname(mt.host, &mt.ip, mt_dns_found, NULL);
+    if (e == ERR_OK) mt_connect();
+    else if (e == ERR_INPROGRESS) mt.dns = true;
+    else mt_end(MT_FAIL, "Address not found");
+    return true;
+}
+
+static void mqtt_test_task(uint32_t t) {
+    if (mt.st == MT_RUN && (int32_t)(t - mt.until) >= 0) mt_end(MT_FAIL, "No answer - check the address and port");
+    if (mt.free_pending && mt.cl) {
+        mqtt_disconnect(mt.cl);
+        mqtt_client_free(mt.cl);
+        mt.cl = NULL;
+    }
+    if (mt.cl == NULL) mt.free_pending = false;
+}
+
+static int mqtt_test_json(char* b, int n) {
+    static const char* const names[] = {"idle", "testing", "ok", "failed"};
+    char m[140];
+    json_str(m, sizeof(m), mt.msg);
+    return snprintf(b, (size_t)n, "{\"ok\":true,\"state\":\"%s\",\"msg\":%s}", names[mt.st], m);
+}
+
 static void mqtt_on_wifi(bool up) {
     mq_want = up;
     if (!up && mq && mqtt_client_is_connected(mq)) mqtt_disconnect(mq);
@@ -1254,6 +1547,15 @@ static void mqtt_task(uint32_t t) {
 }
 
 #else   // !BC250_HA: no Home Assistant in this firmware
+static bool mqtt_up(void) { return false; }
+static void mqtt_test_task(uint32_t t) { (void)t; }
+static bool mqtt_test_start(const char* body, char* err, int en) {
+    (void)body;
+    return snprintf(err, (size_t)en, "This firmware has no Home Assistant support"), false;
+}
+static int mqtt_test_json(char* b, int n) {
+    return snprintf(b, (size_t)n, "{\"ok\":false,\"state\":\"idle\",\"msg\":\"\"}");
+}
 static void mqtt_on_wifi(bool up) { (void)up; }
 static void mqtt_task(uint32_t t) {
     (void)t;
@@ -1279,6 +1581,7 @@ void net_task(uint32_t t) {
     scan_task(t);
     if (w == W_UP) mqtt_task(t);
     else change_pending = false;
+    mqtt_test_task(t);   // v11
 }
 
 void net_print_status(void) {

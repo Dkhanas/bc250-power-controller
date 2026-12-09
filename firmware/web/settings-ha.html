@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 Home Assistant</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/settings">&lsaquo; Settings</a>
+  <h1>Home Assistant</h1>
+  <div id="noha" class="card mut" style="display:none">This firmware has no Home Assistant support. Install
+    <b>bc250_power_vX_ha.uf2</b> (Settings → Firmware) to get it.</div>
+  <div id="form" style="display:none">
+    <div class="card">
+      <label for="mh" style="margin-top:0">Broker address (empty = off)</label><input id="mh" autocomplete="off" autocapitalize="none">
+      <label for="mp">Port</label><input id="mp" type="number" min="1" max="65535">
+      <label for="mu">User</label><input id="mu" autocomplete="off" autocapitalize="none">
+      <label for="mw">Password</label>
+      <div class="pw"><input id="mw" type="password" autocomplete="new-password">
+        <button type="button" class="sec" onclick="togglePw()" id="pwbtn">Show</button></div>
+      <div class="mut" style="margin-top:8px">The BC-250 then appears in Home Assistant by itself (MQTT discovery).
+        It's only reachable while the Pico's Wi-Fi is on: use "Always" or "Only while the console is off".</div>
+    </div>
+    <div class="row">
+      <button class="sec" onclick="test()" id="test">Test connection</button>
+      <button onclick="save()" id="save">Save</button>
+    </div>
+    <div id="testmsg" class="mut" style="margin-top:10px"></div>
+  </div>
+  <div id="msg" class="mut" style="margin-top:10px;min-height:20px"></div>
+</main>
+<script src="/app.js"></script>
+<script>
+async function load() {
+  const cur = await loadSettings('msg');
+  if (!cur) return;
+  if (!cur.ha) { $('noha').style.display = ''; return; }
+  $('form').style.display = '';
+  $('mh').value = cur.mqtt_host; $('mp').value = cur.mqtt_port; $('mu').value = cur.mqtt_user;
+  $('mw').placeholder = cur.mqtt_pass ? 'unchanged' : '';
+}
+function form() {
+  return { mqtt_host: $('mh').value.trim(), mqtt_port: $('mp').value || '1883',
+           mqtt_user: $('mu').value.trim(), mqtt_pass: $('mw').value };
+}
+function togglePw() {
+  const p = $('mw'), show = p.type === 'password';
+  p.type = show ? 'text' : 'password';
+  $('pwbtn').textContent = show ? 'Hide' : 'Show';
+}
+async function test() {   // tries the typed settings without saving them
+  const f = form();
+  if (!f.mqtt_host) { $('testmsg').className = 'bad'; $('testmsg').textContent = 'Type the broker address first.'; return; }
+  $('test').disabled = true;
+  $('testmsg').className = 'mut'; $('testmsg').textContent = 'Testing…';
+  const r = await post('/api/mqtt_test', f);
+  let j = {};
+  try { j = r ? await r.json() : {}; } catch (e) {}
+  for (let k = 0; r && r.ok && j.state === 'testing' && k < 15; k++) {
+    await new Promise(res => setTimeout(res, 1000));
+    try { j = await (await fetch('/api/mqtt_test', { cache: 'no-store' })).json(); } catch (e) {}
+  }
+  $('test').disabled = false;
+  $('testmsg').className = j.state === 'ok' ? 'ok' : 'bad';
+  $('testmsg').textContent = j.msg || ('Test failed' + (r ? ' (' + r.status + ')' : ''));
+}
+async function save() {
+  const f = form();
+  if (await saveSettings(f, 'save', 'msg')) { $('mw').value = ''; if (f.mqtt_pass) $('mw').placeholder = 'unchanged'; markClean(); }
+}
+trackDirty(['mh', 'mp', 'mu', 'mw']);
+load();
+</script>
+</body>
+</html>

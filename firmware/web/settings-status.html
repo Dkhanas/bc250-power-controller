@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 status</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/settings">&lsaquo; Settings</a>
+  <h1>Status</h1>
+  <div class="card warnbox" id="warns" style="display:none"></div>
+  <div class="card"><h2>Pico</h2><div id="gen"></div></div>
+  <div class="card"><h2>Bluetooth</h2><div id="bt"></div></div>
+  <div class="card"><h2>Wi-Fi</h2><div id="wifi"></div></div>
+  <div class="card" id="hacard" style="display:none"><h2>Home Assistant</h2><div id="ha"></div></div>
+  <div class="mut" id="msg">Updates every 5 s. Details: <a href="/settings/log">Log</a>.</div>
+</main>
+<script src="/app.js"></script>
+<script>
+const STATES = { OFF: 'Off', STARTING: 'Starting', RUNNING: 'On', STOPPING: 'Shutting down' };
+function rows(id, list) {
+  $(id).innerHTML = list.map(([k, v]) => '<div class="kv"><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
+}
+async function load() {
+  let d;
+  try { d = await (await fetch('/api/diag', { cache: 'no-store' })).json(); }
+  catch (e) { $('msg').textContent = 'Not reachable'; return; }
+  $('warns').style.display = d.warn.length ? '' : 'none';
+  $('warns').innerHTML = d.warn.map(w => '<div class="bad">' + esc(w) + '</div>').join('');
+  rows('gen', [['Firmware', d.version], ['Console', STATES[d.state] || d.state], ['Running for', duration(d.uptime)],
+               ['Self-restarts since power-on', d.restarts]]);
+  const b = d.bt;
+  rows('bt', !b.on ? [['Bluetooth', 'didn\'t start']] : [
+    ['State', b.gave_up ? 'repairs didn\'t help' : b.ready ? 'working' : 'not ready'],
+    ['Radio last answered', b.last_ok ? duration(b.last_ok) + ' ago' : 'just now'],
+    ['Connects / failed', b.conn_try + ' / ' + b.conn_fail],
+    ['Repairs (helped / all)', b.repairs_ok + ' / ' + b.repairs],
+    ['Pairing keys restored', b.keys_restored]]);
+  const w = d.wifi;
+  rows('wifi', [['Mode', WIFI_MODES[w.mode] || ''], ['Network', w.setup ? 'setup hotspot (BC250-setup)' : (w.ssid || 'none saved')]]
+    .concat(w.up ? [['Address', w.ip], ['Signal', bars(w.rssi) + ' ' + signalWord(w.rssi) + ' (' + w.rssi + ' dBm)']] : []));
+  if (d.mqtt.ha) {
+    $('hacard').style.display = '';
+    rows('ha', [['Broker', d.mqtt.set ? (d.mqtt.connected ? 'connected' : 'not connected') : 'off']]);
+  }
+}
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

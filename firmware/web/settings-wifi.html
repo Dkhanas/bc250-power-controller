@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 Wi-Fi</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/settings">&lsaquo; Settings</a>
+  <h1>Wi-Fi</h1>
+  <div class="card">
+    <div class="mut" id="wnow"></div>
+    <label for="net">Network</label>
+    <select id="net" onchange="netChanged()"><option value="">Loading…</option></select>
+    <div id="manual" style="display:none"><label for="ssid">Network name</label><input id="ssid" autocomplete="off" autocapitalize="none"></div>
+    <label for="pass">Password</label>
+    <div class="pw"><input id="pass" type="password" autocomplete="new-password" placeholder="unchanged">
+      <button type="button" class="sec" onclick="togglePw()" id="pwbtn">Show</button></div>
+    <div class="mut" style="margin-top:6px">2.4 GHz only. After changing the network, the page answers again once your phone is on that network too.</div>
+    <button onclick="save()" id="save" style="margin-top:14px">Save network</button>
+    <div id="msg" class="mut" style="margin-top:10px;min-height:20px"></div>
+  </div>
+  <div class="card">
+    <label for="mode" style="margin-top:0">Wi-Fi is on <span id="modemsg" class="mut"></span></label>
+    <select id="mode" onchange="modeChanged()">
+      <option value="1">Only while the console is off (default)</option>
+      <option value="2">Only when I turn it on (button 8 s)</option>
+      <option value="0">Always</option>
+      <option value="3">Never</option>
+    </select>
+    <div class="mut" id="modehelp" style="margin-top:6px"></div>
+  </div>
+</main>
+<script src="/app.js"></script>
+<script>
+let cur = {};
+function netChanged() {
+  const v = $('net').value;
+  $('manual').style.display = v === '__other' ? 'block' : 'none';
+  $('pass').placeholder = (v === cur.ssid) ? 'unchanged' : '';
+  if (v !== cur.ssid) dirty = true;
+}
+function togglePw() {
+  const p = $('pass'), show = p.type === 'password';
+  p.type = show ? 'text' : 'password';
+  $('pwbtn').textContent = show ? 'Hide' : 'Show';
+}
+async function loadNets() {
+  try {
+    await post('/api/networks/scan');
+    for (let k = 0; k < 8; k++) {   // scanning takes a few seconds
+      const r = await (await fetch('/api/networks')).json();
+      if (!r.scanning || k === 7) { fill(r.list); return; }
+      await new Promise(res => setTimeout(res, 1000));
+    }
+  } catch (e) { fill([]); }
+}
+function fill(list) {
+  const sel = $('net');
+  const seen = {};
+  list.forEach(n => { if (!seen[n.ssid]) seen[n.ssid] = n; });
+  const names = Object.keys(seen);
+  if (cur.ssid && !seen[cur.ssid]) names.unshift(cur.ssid);
+  sel.innerHTML = names.map(n => {
+    const x = seen[n];
+    const tag = x ? '  ' + bars(x.rssi) + (x.lock ? ' 🔒' : '') : '  (not in range)';
+    return '<option value="' + esc(n) + '">' + esc(n) + tag + (n === cur.ssid ? ' · current' : '') + '</option>';
+  }).join('') + '<option value="__other">Other network…</option>';
+  sel.value = cur.ssid || (names[0] || '__other');
+  netChanged();
+  dirty = false;
+}
+const HELP = {
+  '2': 'Off normally. To use this page: console off, hold the case button 8 s until the LED stays lit, release. Wi-Fi then stays on until the page has not been used for 30 min. Home Assistant only works while it is on.',
+  '1': 'Off while you play, so it never disturbs the controllers. While the console is off, you can power it on from here or Home Assistant.',
+  '0': 'Always reachable (page and Home Assistant). Wi-Fi and Bluetooth share one radio: if controllers lag, choose another mode.',
+  '3': 'Off. Holding the case button 8 s (console off) still turns it on for 30 min.'
+};
+function modeHelp() { $('modehelp').textContent = HELP[$('mode').value] || ''; }
+function modeChanged() { modeHelp(); saveNow({ wifi_mode: $('mode').value }, 'modemsg'); }
+async function load() {
+  cur = await loadSettings('msg');
+  if (!cur) return;
+  $('wnow').textContent = cur.ssid ? 'Saved network: ' + cur.ssid : 'No network saved';
+  try {
+    const d = await (await fetch('/api/diag', { cache: 'no-store' })).json();
+    if (d.wifi.up) $('wnow').textContent = 'Connected to ' + cur.ssid + ' · ' + d.wifi.ip + ' · signal ' +
+      signalWord(d.wifi.rssi) + ' ' + bars(d.wifi.rssi) + ' (' + d.wifi.rssi + ' dBm)';
+  } catch (e) {}
+  $('mode').value = String(cur.wifi_mode);
+  modeHelp();
+  loadNets();
+}
+async function save() {
+  const v = $('net').value;
+  const f = { ssid: v === '__other' ? $('ssid').value.trim() : v, pass: $('pass').value };
+  if (!f.ssid) { $('msg').className = 'bad'; $('msg').textContent = 'Choose or type a network.'; return; }
+  if (await saveSettings(f, 'save', 'msg')) { $('pass').value = ''; markClean(); }
+}
+trackDirty(['pass', 'ssid']);
+load();
+</script>
+</body>
+</html>

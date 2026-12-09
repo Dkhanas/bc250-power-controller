@@ -32,12 +32,19 @@ static const char ota_marker[] = "BC250-POWER-WEB-UPDATE-1";
 #define OTA_PENDING_MAGIC    0x0DA70001u   // restarting into an update
 #define OTA_TRIAL_MAGIC      0x0DA70002u   // the update is running, not kept yet
 #define OTA_SLOTS_MAGIC      0x0DA70003u   // the two firmware slots were just set up (ota_setup_slots)
+#define OTA_ROLLBACK_MAGIC   0x0DA70004u   // v11: restarting into the previous firmware ("go back")
 
 static int8_t boot_part = -1;    // partition (slot) we booted from: 0 = A, 1 = B, -1 = no partition table
 static bool trial;               // bootrom: this firmware is on trial (buy pending)
 static bool usb_install;         // ... but it was copied over USB, not sent from the page: keep it at once
 static bool just_updated;
 static char msg[120];            // result of the last update, shown on the page
+// v11: the firmware in the other slot (the one from before the last update), see "go back" at the end
+static struct {
+    bool checked, ok, trial, ha;
+    uint16_t major, minor;
+    uint32_t off, size;
+} prev;
 static __attribute__((aligned(4))) uint8_t workarea[4096];
 
 static char slot_name(int p) { return p == 0 ? 'A' : p == 1 ? 'B' : '-'; }
@@ -116,6 +123,11 @@ void ota_boot_init(void) {
                slot_name(boot_part));
         snprintf(msg, sizeof(msg), "Firmware slots set up ✓ - updates from this page work now.");
     }
+    if (s == OTA_ROLLBACK_MAGIC && boot_part >= 0) {
+        just_updated = true;
+        printf("bc250: went back to the previous firmware %s (slot %c)\n", BC250_FW_VERSION, slot_name(boot_part));
+        snprintf(msg, sizeof(msg), "Went back to %s ✓", BC250_FW_VERSION);
+    }
     if (s == OTA_PENDING_MAGIC || s == OTA_TRIAL_MAGIC) {
         just_updated = true;
         printf("bc250: update: the new firmware %s - back on %s (slot %c)\n",
@@ -140,6 +152,7 @@ static void keep_this_slot(void) {
     printf("bc250: update: slot %c has an equal or newer version number - clearing it so %s stays\n", slot_name(pick),
            BC250_FW_VERSION);
     flash_erase(off, FLASH_SECTOR_SIZE);
+    prev.checked = false;   // v11: the other slot changed
 }
 
 void ota_task(uint32_t t, bool bt_ready) {
@@ -320,12 +333,17 @@ void ota_reboot(void) {
     while (true) tight_loop_contents();
 }
 
+int ota_prev_json(char* b, int n);
+
 int ota_status_json(char* b, int n) {
     // msg is ours (no quotes/backslashes in it)
-    return snprintf(b, (size_t)n, "\"fw\":{\"version\":\"%s\",\"slot\":\"%c\",\"web_update\":%s,\"trial\":%s,\"busy\":%s,"
-                                  "\"msg\":\"%s\"}",
-                    BC250_FW_VERSION, slot_name(boot_part), boot_part >= 0 ? "true" : "false", trial ? "true" : "false",
-                    up.active ? "true" : "false", msg);
+    int k = snprintf(b, (size_t)n, "\"fw\":{\"version\":\"%s\",\"slot\":\"%c\",\"web_update\":%s,\"trial\":%s,\"busy\":%s,"
+                                   "\"msg\":\"%s\",",
+                     BC250_FW_VERSION, slot_name(boot_part), boot_part >= 0 ? "true" : "false", trial ? "true" : "false",
+                     up.active ? "true" : "false", msg);
+    if (k > 0 && k < n - 1) k += ota_prev_json(b + k, n - k);   // v11
+    if (k > 0 && k < n - 1) k += snprintf(b + k, (size_t)(n - k), "}");
+    return k;
 }
 
 // ================================================================== one-time: set up the two slots (v9)
@@ -416,4 +434,117 @@ void ota_setup_slots(void) {
     stdio_flush();
     sleep_ms(20);   // let the UART finish
     write_pt_and_restart();
+}
+
+// ================================================================== v11: go back to the previous firmware
+// After an update the other slot still holds the firmware from before it (until the next update overwrites it).
+// Going back: check that image (BC-250 firmware with web update, RP2350 Arm, kept = not on trial), then erase the
+// first sector of the running slot - the bootrom finds no image there any more - and restart into the other slot.
+// The newer firmware is gone after that; install it again from its .uf2 to return to it.
+
+
+static bool find_in(const uint8_t* p, uint32_t n, const char* s) {
+    size_t m = strlen(s);
+    while (n >= m) {
+        const uint8_t* h = memchr(p, s[0], n - m + 1);
+        if (!h) return false;
+        if (memcmp(h, s, m) == 0) return true;
+        n -= (uint32_t)(h + 1 - p);
+        p = h + 1;
+    }
+    return false;
+}
+
+static void prev_scan(void) {
+    memset(&prev, 0, sizeof(prev));
+    prev.checked = true;
+    if (boot_part < 0 || !partition_range(1 - boot_part, &prev.off, &prev.size)) return;
+    const uint8_t* s = (const uint8_t*)(XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE + prev.off);
+    const uint32_t* w = (const uint32_t*)s;
+    const int words = FLASH_SECTOR_SIZE / 4;   // the first block must start in the first 4 KB
+    int at = -1;
+    for (int i = 0; i < words; i++)
+        if (w[i] == PICOBIN_BLOCK_MARKER_START) { at = i; break; }
+    if (at < 0) return;   // empty / erased slot
+    bool exe = false, ver = false;
+    int end = at + (int)(PICOBIN_MAX_IMAGE_DEF_BLOCK_SIZE / 4);
+    for (int i = at + 1; i < end && i < words - 1;) {
+        uint32_t h = w[i];
+        uint8_t t = (uint8_t)h;
+        uint32_t sz = (t & 0x80) ? ((h >> 8) & 0xffffu) : ((h >> 8) & 0xffu);
+        if (t == PICOBIN_BLOCK_ITEM_2BS_LAST || !sz) break;
+        if (t == PICOBIN_BLOCK_ITEM_1BS_IMAGE_TYPE) {
+            uint16_t f = (uint16_t)(h >> 16);
+            exe = (f & PICOBIN_IMAGE_TYPE_IMAGE_TYPE_BITS) == PICOBIN_IMAGE_TYPE_IMAGE_TYPE_EXE &&
+                  ((f & PICOBIN_IMAGE_TYPE_EXE_CPU_BITS) >> PICOBIN_IMAGE_TYPE_EXE_CPU_LSB) == PICOBIN_IMAGE_TYPE_EXE_CPU_ARM &&
+                  ((f & PICOBIN_IMAGE_TYPE_EXE_CHIP_BITS) >> PICOBIN_IMAGE_TYPE_EXE_CHIP_LSB) == PICOBIN_IMAGE_TYPE_EXE_CHIP_RP2350;
+            prev.trial = (f & PICOBIN_IMAGE_TYPE_EXE_TBYB_BITS) != 0;   // never kept: the bootrom won't start it
+        } else if (t == PICOBIN_BLOCK_ITEM_1BS_VERSION && sz >= 2) {
+            prev.minor = (uint16_t)(w[i + 1] & 0xffffu);
+            prev.major = (uint16_t)(w[i + 1] >> 16);
+            ver = true;
+        }
+        i += (int)sz;
+    }
+    if (!exe || !ver || !find_in(s, prev.size, ota_marker)) return;
+    char ha[24];   // built at run time, so this firmware's own text doesn't contain it
+    snprintf(ha, sizeof(ha), "%s/%s/", "homeassistant", "switch");
+    prev.ha = find_in(s, prev.size, ha);
+    prev.ok = true;
+}
+
+static int prev_name(char* b, int n) {
+    if (!prev.checked) prev_scan();
+    if (!prev.ok) return snprintf(b, (size_t)n, "%s", "");
+    return prev.minor ? snprintf(b, (size_t)n, "v%u.%u%s", prev.major, prev.minor, prev.ha ? "-ha" : "")
+                      : snprintf(b, (size_t)n, "v%u%s", prev.major, prev.ha ? "-ha" : "");
+}
+
+int ota_prev_json(char* b, int n) {
+    char name[24];
+    prev_name(name, sizeof(name));
+    const char* why = boot_part < 0 ? "no firmware slots yet"
+                      : !prev.ok      ? "no previous firmware in the other slot"
+                      : prev.trial    ? "the previous firmware never started properly"
+                                      : "";
+    return snprintf(b, (size_t)n, "\"prev\":{\"version\":\"%s\",\"slot\":\"%c\",\"ok\":%s,\"why\":\"%s\"}", name,
+                    slot_name(boot_part < 0 ? -1 : 1 - boot_part), prev.ok && !prev.trial ? "true" : "false", why);
+}
+
+static uint32_t rb_own_off;
+
+// Runs from RAM with interrupts off: the running slot's first sector is erased, so nothing may run from flash.
+static void __no_inline_not_in_flash_func(erase_self_and_restart)(uint32_t other_addr) {
+    save_and_disable_interrupts();
+    flash_range_erase(rb_own_off, FLASH_SECTOR_SIZE);
+    reboot_rom(REBOOT2_FLAG_REBOOT_TYPE_FLASH_UPDATE, 100, other_addr, 0);
+    while (true) __asm volatile("wfi");
+}
+
+int ota_rollback_check(char* m, int mn) {
+    prev_scan();   // fresh look, right before acting
+    char name[24];
+    prev_name(name, sizeof(name));
+    if (boot_part < 0) return snprintf(m, (size_t)mn, "No firmware slots yet - nothing to go back to"), -1;
+    if (up.active) return snprintf(m, (size_t)mn, "An update is running"), -1;
+    if (trial) return snprintf(m, (size_t)mn, "This firmware is still starting - try again in a minute"), -1;
+    if (!prev.ok) return snprintf(m, (size_t)mn, "No previous firmware in the other slot"), -1;
+    if (prev.trial) return snprintf(m, (size_t)mn, "The previous firmware never started properly - install a .uf2 instead"), -1;
+    snprintf(m, (size_t)mn, "Going back to %s. The Pico restarts (about 20 s).", name);
+    snprintf(msg, sizeof(msg), "Going back to %s…", name);
+    return 0;
+}
+
+void ota_rollback_now(void) {
+    uint32_t own_size;
+    if (boot_part < 0 || !prev.ok || prev.trial || !partition_range(boot_part, &rb_own_off, &own_size)) return;
+    char name[24];
+    prev_name(name, sizeof(name));
+    printf("bc250: going back to the previous firmware %s (slot %c) - %s in slot %c is removed\n", name,
+           slot_name(1 - boot_part), BC250_FW_VERSION, slot_name(boot_part));
+    reboot_rom = (rom_reboot_fn)rom_func_lookup(ROM_FUNC_REBOOT);
+    watchdog_hw->scratch[OTA_SCRATCH] = OTA_ROLLBACK_MAGIC;
+    stdio_flush();
+    sleep_ms(20);
+    erase_self_and_restart(XIP_BASE + prev.off);
 }

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 turn off when not used</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/settings">&lsaquo; Settings</a>
+  <h1>Turn off when not used</h1>
+  <div class="card">
+    <label for="autooff" style="margin-top:0">Shut the console down after <span id="msg" class="mut"></span></label>
+    <select id="autooff" onchange="saveNow({ auto_off: $('autooff').value }, 'msg')">
+      <option value="0">Never</option>
+      <option value="15">15 minutes without use</option>
+      <option value="30">30 minutes without use</option>
+      <option value="60">1 hour without use</option>
+      <option value="120">2 hours without use</option>
+      <option value="180">3 hours without use</option>
+    </select>
+  </div>
+  <div class="card mut">
+    <p style="margin-top:0"><b>Counts as use:</b> a controller button, stick or trigger; this page being open; an SSH
+      session (with the SteamOS setup from the repo's <i>steamos</i> folder).</p>
+    <p>A minute before, the controllers rumble: touch anything to keep playing. It shuts down cleanly, like a short
+      press of the case button.</p>
+    <p style="margin-bottom:0">The Pico can't see a keyboard, mouse or a video playing: with those, choose Never or a long time.</p>
+  </div>
+</main>
+<script src="/app.js"></script>
+<script>
+async function load() {
+  const cur = await loadSettings('msg');
+  if (!cur) return;
+  const ao = String(cur.auto_off || 0);
+  if (![...$('autooff').options].some(o => o.value === ao))   // a value set from the log port
+    $('autooff').insertAdjacentHTML('beforeend', '<option value="' + ao + '">' + ao + ' minutes without use</option>');
+  $('autooff').value = ao;
+}
+load();
+</script>
+</body>
+</html>

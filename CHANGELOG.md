@@ -3,6 +3,61 @@
 Firmware versions are the `v…` tags; each GitHub Release shows the section of the same name below.
 How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired controllers and settings survive an update.
 
+## Unreleased (SteamOS side)
+- `steamos/install.sh` now also installs the **monitor** (`bc250-monitor` service): temperatures, fans, GPU clock and
+  power every 5 s, plus memory/disk stalls, swap and GPU clock every second, into `~/bc250-logs`.
+  New commands: `bc250 temps`, `bc250 report [days] [load]`, `bc250 stutters [days]`.
+  It replaces the separate per-user thermal logger (`bc250-thermal-log`), which the installer stops and removes;
+  old logs stay and are read by `bc250 report`.
+- `bc250-steamos-setup.sh` (full BC-250 SteamOS setup / after-update script) moved into `steamos/`. It uses the
+  `install.sh` next to it and no longer saves a copy to `~/bc250-backup` (removes the old one). Run it from a clone
+  of this repo on the BC-250.
+
+## v11 — 2026-12-09
+**New: turn the console off when it isn't used.** Not tested on real hardware yet. Update from the page (console off)
+or over USB with `bc250_power_v11.uf2` (or `_ha`). Settings and paired controllers stay.
+
+New
+- Settings → **Turn off when not used**: Never (default), 15 min, 30 min, 1 h, 2 h, 3 h. After that long without any
+  controller input, the Pico shuts the console down cleanly (as a short press of the case button). A minute before,
+  the controllers rumble; touching anything keeps it on. The main page shows the time left.
+- Log port: `autooff MINUTES` / `autooff off`.
+- The phone page being open counts as use. An SSH session does too, with the SteamOS setup installed
+  (it tells the Pico `busy` every minute over the USB log port or Wi-Fi).
+- **SteamOS setup in one command** (`steamos/install.sh`, run once with `curl ... | sudo bash`): case button = full
+  shutdown in Desktop and Game Mode (power-key listener, logind power key = power off, sleep masked), the Pico's
+  log port as `/dev/bc250` without sudo, a `bc250` command (`log`, `status`, `pair`, `autooff 60`, `wifi whileoff` ...),
+  the SSH keep-awake, and `check` / `remove`. Kept across SteamOS updates.
+
+- **Go back to the previous firmware:** Settings → Firmware → "Go back to vX" restarts into the firmware from before
+  the last update (still in the other slot). The newer one is removed; install its .uf2 again to return.
+
+- **Settings split into pages:** a short menu with each section's current value, and one page each for Wi-Fi, Turn
+  off when not used, PIN, Home Assistant and Firmware.
+- **Status page** (Bluetooth health, repairs, restored keys, Wi-Fi signal, Home Assistant connection) with a red dot on
+  the menu when something needs attention, and a **Log page** with the Pico's event log (Copy button).
+- **Important log lines kept through power cuts:** problems, restarts, power on/off and updates are saved to flash
+  (rate-limited) and shown on the Log page.
+- **Home Assistant: Test connection** before saving. **Wi-Fi:** signal bars, lock icons, the Pico's address, Show
+  password. "Wi-Fi is on" and "Turn off when not used" save as soon as you pick. PIN: 4-15 digits. Unsaved changes
+  are kept from being lost by accident.
+
+Fixed
+- **Xbox battery:** never showed (overwritten by the next report) and was read as a 0-255 level although it's flags.
+  Now shows full / medium / low / critical, "charging" or "USB powered"; critical also gives the low-battery warning.
+- Web pages bigger than the network send buffer arrived empty (`ERR_CONTENT_LENGTH_MISMATCH`), which broke the
+  v11 Settings page. Pages are now sent in pieces.
+
+Changed
+- Default Wi-Fi mode is now **Only while the console is off**: Wi-Fi on whenever the console is off, off 15 s after
+  it switches on. Applies to a fresh Pico; one with a saved mode keeps it (change it in Settings → "Wi-Fi is on").
+
+Known limits
+- Besides those, only the Bluetooth controllers count as use. Keyboard, mouse, a wired controller or watching a film
+  don't: with those, choose Never or a long time.
+- With the default Wi-Fi mode the page can't be open while the console runs, and the SSH helper can't get through
+  while a controller is connected (no log port then) - the warning rumble still gives you a minute.
+
 ## v10 — 2026-11-27
 **Fix: an Xbox (Bluetooth LE) controller that dropped during a reconnect could never connect again until the
 Bluetooth restart / PSU unplug.** Not tested on real hardware yet. Update from the page (console off) or over USB

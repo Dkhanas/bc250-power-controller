@@ -24,3 +24,8 @@ bool ota_busy(void);
 void ota_reboot(void);   // restart into the new firmware (does not return)
 
 int ota_status_json(char* b, int n);   // "fw":{...} for /api/status
+
+// v11: go back to the firmware from before the last update (still in the other slot until the next update).
+int ota_prev_json(char* b, int n);            // "prev":{version, slot, ok, why} (inside "fw")
+int ota_rollback_check(char* m, int mn);      // 0 = possible (m = message for the page); else m = why not
+void ota_rollback_now(void);                  // erase the running slot's start, restart into the other (no return)

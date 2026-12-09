@@ -14,7 +14,8 @@
 
 ## BC-250 / SteamOS settings
 - AUTO_PWRON1 jumper on pins 1–2 (board boots when the PSU turns on)
-- SteamOS power key = shutdown (`HandlePowerKey=poweroff` in logind)
+- SteamOS power key = shutdown: run the one-line setup from [`../steamos/`](../steamos/README.md) once (sleep masked,
+  logind power key = power off, and a listener on the Pico's key, because KDE and Steam hold the power key)
 - Check the key arrives: `sudo evtest` -> "BC-250 Power Controller" / "Microsoft Controller" -> short-press the button -> `KEY_POWER`
 
 ## Space (case compartment)

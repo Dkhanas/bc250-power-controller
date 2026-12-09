@@ -4,9 +4,14 @@
 #include <string.h>
 
 #include "bt_bridge.h"
+#include "net.h"
 #include "settings.h"
 #include "config.h"
+#include "hardware/flash.h"
 #include "hardware/sync.h"
+#include "pico/btstack_flash_bank.h"
+#include "pico/flash.h"
+#include "pt_data.h"   // firmware slot layout (the kept lines live after slot B)
 #include "pico/stdio/driver.h"
 #include "pico/stdlib.h"
 #include "tusb.h"
@@ -31,6 +36,12 @@ static void put(char c) {
     ring.total++;
 }
 
+static void keep_line(const char* stamp, const char* text);
+static void keep_load(void);
+static char cur_line[160];   // v11: the line being printed (without its time stamp), for the kept lines
+static uint16_t cur_len;
+static char cur_stamp[24];
+
 static void log_out_chars(const char* s, int len) {
     char stamp[24];
     uint32_t save = save_and_disable_interrupts();
@@ -40,10 +51,19 @@ static void log_out_chars(const char* s, int len) {
             int n = snprintf(stamp, sizeof(stamp), "[%6lu.%03lu] ", (unsigned long)(us / 1000000),
                              (unsigned long)((us / 1000) % 1000));
             for (int k = 0; k < n; k++) put(stamp[k]);
+            memcpy(cur_stamp, stamp, (size_t)n + 1);
+            cur_len = 0;
             ring.line_start = false;
         }
         put(s[i]);
-        if (s[i] == '\n') ring.line_start = true;
+        if (s[i] == '\n') {
+            ring.line_start = true;
+            cur_line[cur_len] = 0;
+            keep_line(cur_stamp, cur_line);
+            cur_len = 0;
+        } else if (cur_len < sizeof(cur_line) - 1) {
+            cur_line[cur_len++] = s[i];
+        }
     }
     restore_interrupts(save);
 }
@@ -62,10 +82,198 @@ void log_init(bool keep_old) {
         log_out_chars("\n", 1);
     }
     ring.boots++;
+    keep_load();   // v11: important lines from before (flash)
     stdio_set_driver_enabled(&log_driver, true);
 }
 
 void log_set_status_fn(void (*fn)(void)) { status_fn = fn; }
+
+// ------------------------------------------------------------------ v11: kept lines (flash)
+// One 4 KB flash sector after firmware slot B, outside both slots and outside the Bluetooth / settings storage.
+// Firmware updates (page or USB) don't touch it. Only important lines go there, and writes are rate-limited:
+// a burst of lines is written 3 s after its last line, at most once a minute (once an hour after 20 writes since
+// the Pico started); repeats of the same line only bump a counter (written at most hourly).
+#define KEEP_OFFSET  (PICO_FLASH_SIZE_BYTES - 16u * 1024u)
+#define KEEP_MAGIC   0xB0C2A11Fu
+_Static_assert(KEEP_OFFSET >= SLOT_B_OFFSET + SLOT_B_SIZE, "kept-lines sector overlaps firmware slot B");
+_Static_assert(KEEP_OFFSET + FLASH_SECTOR_SIZE <= PICO_FLASH_BANK_STORAGE_OFFSET,
+               "kept-lines sector overlaps the Bluetooth / settings storage");
+
+typedef struct {
+    uint32_t magic, writes, len;
+    char text[FLASH_SECTOR_SIZE - 12];
+} keep_t;
+_Static_assert(sizeof(keep_t) == FLASH_SECTOR_SIZE, "keep_t must be one sector");
+
+static keep_t keep;          // RAM copy (aligned to a page for programming)
+static uint32_t keep_last;   // offset of the newest line (for repeats)
+static uint32_t keep_rep;    // how often the newest line repeated
+static bool keep_dirty, keep_soft;   // new line (write soon) / only a repeat or start note (write hourly)
+static uint32_t keep_dirty_at, keep_soft_at, keep_written_at, keep_writes_now;
+static bool keep_loaded;
+
+// Which lines are worth keeping: problems, restarts, power on/off, updates. The periodic status line isn't
+// (it contains "bt_restarts=" and would match).
+static bool notable(const char* t, bool* soft) {
+    *soft = false;
+    if (strstr(t, "status up=")) return false;
+    if (strstr(t, "power controller starting")) { *soft = true; return true; }
+    static const char* const keys[] = {"restart", "watchdog", "fail", "error", "refused", "could not", "couldn't",
+                                       "didn't", "did not", "not running", "dead", "gave up", "GAVE-UP", "lost",
+                                       "PSU on", "PSU off", "update:", "going back", "went back", "key guard",
+                                       "cannot", "can't", "auto-off: not used", "panic", "hard fault"};
+    for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
+        if (strstr(t, keys[i])) return true;
+    return false;
+}
+
+static void keep_load(void) {
+    const keep_t* f = (const keep_t*)(XIP_BASE + KEEP_OFFSET);
+    if (f->magic == KEEP_MAGIC && f->len <= sizeof(keep.text)) {
+        memcpy(&keep, f, sizeof(keep));
+    } else {
+        memset(&keep, 0, sizeof(keep));
+        keep.magic = KEEP_MAGIC;
+    }
+    keep_last = keep.len;
+    keep_loaded = true;
+}
+
+static void keep_append(const char* s, uint32_t n) {
+    if (n > sizeof(keep.text)) return;
+    while (keep.len + n > sizeof(keep.text)) {   // drop the oldest whole lines
+        char* nl = memchr(keep.text, '\n', keep.len);
+        uint32_t cut = nl ? (uint32_t)(nl + 1 - keep.text) : keep.len;
+        memmove(keep.text, keep.text + cut, keep.len - cut);
+        keep.len -= cut;
+        keep_last = keep_last >= cut ? keep_last - cut : 0;
+    }
+    memcpy(keep.text + keep.len, s, n);
+    keep.len += n;
+}
+
+// Called with interrupts off (from log_out_chars): RAM work only, the flash write happens in log_keep_task
+static void keep_line(const char* stamp, const char* text) {
+    if (!keep_loaded) return;
+    bool soft;
+    if (!text[0] || !notable(text, &soft)) return;
+    const char* t = strncmp(text, "bc250: ", 7) == 0 ? text + 7 : text;
+    char line[220];
+    // same text as the newest kept line: replace it, with a counter
+    if (keep_last < keep.len) {
+        const char* prev = memchr(keep.text + keep_last, ']', keep.len - keep_last);
+        if (prev && prev + 2 <= keep.text + keep.len) {
+            size_t tl = strlen(t);
+            const char* pt = prev + 2;
+            if ((size_t)(keep.text + keep.len - pt) >= tl && memcmp(pt, t, tl) == 0 &&
+                (pt[tl] == '\n' || pt[tl] == ' ')) {
+                keep_rep++;
+                keep.len = keep_last;
+                int n = snprintf(line, sizeof(line), "%s%s (%lu times)\n", stamp, t, (unsigned long)keep_rep + 1);
+                keep_append(line, (uint32_t)(n < (int)sizeof(line) ? n : (int)sizeof(line) - 1));
+                if (!keep_soft) keep_soft_at = (uint32_t)(time_us_64() / 1000);
+                keep_soft = true;
+                return;
+            }
+        }
+    }
+    int n = snprintf(line, sizeof(line), "%s%s\n", stamp, t);
+    if (n >= (int)sizeof(line)) n = sizeof(line) - 1, line[n - 1] = '\n';
+    keep_rep = 0;
+    keep_last = keep.len;
+    keep_append(line, (uint32_t)n);
+    if (keep_last > keep.len) keep_last = 0;
+    if (soft) {
+        if (!keep_soft) keep_soft_at = (uint32_t)(time_us_64() / 1000);
+        keep_soft = true;
+    } else {
+        keep_dirty = true;
+        keep_dirty_at = (uint32_t)(time_us_64() / 1000);
+    }
+}
+
+typedef struct {
+    const uint8_t* data;
+} keep_op_t;
+static void keep_fn(void* p) {
+    keep_op_t* o = p;
+    flash_range_erase(KEEP_OFFSET, FLASH_SECTOR_SIZE);
+    flash_range_program(KEEP_OFFSET, o->data, FLASH_SECTOR_SIZE);
+}
+
+static __attribute__((aligned(4))) keep_t keep_out;
+void log_keep_flush(void) {
+    if (!keep_loaded || (!keep_dirty && !keep_soft)) return;
+    uint32_t save = save_and_disable_interrupts();
+    keep.writes++;
+    memcpy(&keep_out, &keep, sizeof(keep_out));
+    keep_dirty = keep_soft = false;
+    restore_interrupts(save);
+    keep_op_t o = {(const uint8_t*)&keep_out};
+    if (flash_safe_execute(keep_fn, &o, 1000) == PICO_OK) {
+        keep_written_at = (uint32_t)(time_us_64() / 1000);
+        keep_writes_now++;
+    } else {
+        keep_dirty = true;   // try again later
+    }
+}
+
+void log_keep_task(uint32_t t) {
+    if (!keep_loaded) return;
+    if (keep_dirty) {   // a new important line: write 3 s after the burst, at most once a minute (hourly after 20)
+        if (t - keep_dirty_at < 3000) return;
+        if (keep_writes_now && t - keep_written_at < (keep_writes_now < 20 ? 60000u : 3600000u)) return;
+    } else if (keep_soft) {   // only a start note or a repeat count: no hurry, at most hourly
+        if (t - keep_soft_at < 3600000u) return;
+        if (keep_writes_now && t - keep_written_at < 3600000u) return;
+    } else {
+        return;
+    }
+    log_keep_flush();
+}
+
+uint32_t log_kept(char* out, uint32_t max) {
+    if (!keep_loaded) return 0;
+    uint32_t save = save_and_disable_interrupts();
+    uint32_t n = keep.len < max ? keep.len : max;
+    memcpy(out, keep.text, n);
+    restore_interrupts(save);
+    return n;
+}
+
+void log_keep_clear(void) {
+    if (!keep_loaded) return;
+    uint32_t save = save_and_disable_interrupts();
+    keep.len = 0;
+    keep_last = 0;
+    keep_rep = 0;
+    keep_dirty = true;
+    keep_dirty_at = 0;
+    restore_interrupts(save);
+    log_keep_flush();
+}
+
+uint32_t log_snapshot(char* out, uint32_t max) {
+    uint32_t save = save_and_disable_interrupts();
+    uint32_t total = ring.total;
+    uint32_t n = total < LOG_SIZE ? total : LOG_SIZE;
+    if (n > max) n = max;
+    uint32_t start = total - n;   // oldest byte still in the ring
+    uint32_t first = LOG_SIZE - (start % LOG_SIZE);
+    if (first > n) first = n;
+    memcpy(out, &ring.buf[start % LOG_SIZE], first);
+    memcpy(out + first, ring.buf, n - first);
+    restore_interrupts(save);
+    // start at a whole line when the ring has wrapped
+    uint32_t skip = 0;
+    if (total > LOG_SIZE) {
+        while (skip < n && out[skip] != '\n') skip++;
+        if (skip < n) skip++;
+        else skip = 0;
+        memmove(out, out + skip, n - skip);
+    }
+    return n - skip;
+}
 
 // ------------------------------------------------------------------ USB serial port
 static bool was_connected;
@@ -73,7 +281,7 @@ static uint32_t pos;   // next byte of the ring to send
 
 static void help(void) {
     printf("bc250: log commands: s = status, p = open pairing window, r = restart Bluetooth now (test), c = clear log, h = help\n");
-    printf("bc250: settings: wifi NETWORK|PASSWORD, wifi off, mqtt HOST[:PORT] [USER|PASSWORD], mqtt off, pin 1234, pin off, net\n");
+    printf("bc250: settings: wifi NETWORK|PASSWORD, wifi off, mqtt HOST[:PORT] [USER|PASSWORD], mqtt off, pin 1234, pin off, autooff MINUTES, autooff off, busy, net\n");
 }
 
 void log_task(void) {
@@ -101,6 +309,10 @@ void log_task(void) {
         line[ll] = 0;
         ll = 0;
         if (line[0] == '[') continue;   // v10: our own log line echoed back by the host's tty - ignore quietly
+        if (strcmp(line, "busy") == 0) {   // v11: "console in use" (SSH helper on the BC-250) - quiet, every minute
+            app_note_use();
+            continue;
+        }
         if (settings_command(line)) continue;   // never echoes the line (passwords)
         if (line[1] == 0) {
             switch (line[0]) {

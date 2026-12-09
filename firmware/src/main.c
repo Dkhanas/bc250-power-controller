@@ -16,6 +16,7 @@
 //  v8: Wi-Fi - web page (http://bc250.local) and Home Assistant (MQTT); low-battery warning
 //  v9: Wi-Fi setup checks the network before saving it; firmware update from the web page (A/B, rollback);
 //      pairing window by double click (was hold 2 s); Wi-Fi on at power-up / after a firmware install
+//  v11: turn off when not used - clean shutdown after N minutes without controller input (Settings page)
 
 #include <stdio.h>
 
@@ -303,6 +304,7 @@ static void restart_pico(int reason) {
     printf("bc250: restarting the Pico (%s) - PSU stays off\n", restart_name[reason]);
     watchdog_hw->scratch[0] = RESTART_MAGIC | (uint32_t)reason;
     watchdog_hw->scratch[1]++;                                  // restarts since power-on
+    log_keep_flush();   // v11: keep the reason through the restart (and a later power cut)
     stdio_flush();
     watchdog_reboot(0, 0, 10);
     while (true) tight_loop_contents();
@@ -333,7 +335,7 @@ static void restart_task(uint32_t t) {
 }
 
 // ------------------------------------------------------------------ main tick (async_context lock held)
-static uint32_t seen_connected, seen_system, seen_activity;
+static uint32_t seen_connected, seen_system, seen_activity, seen_input;
 static uint32_t status_logged_at;
 
 static void print_status(void) {
@@ -355,11 +357,69 @@ static int battery_pct(uint8_t b) {   // Bluepad32: 1 = empty .. 255 = full, 0 =
     return p > 100 ? 100 : p;
 }
 
+// ------------------------------------------------------------------ v11: turn off when not used
+// Counts while the console is RUNNING and the setting isn't 0. Any use restarts the count. AUTO_OFF_WARN_MS before
+// the end, connected controllers rumble. At the end: clean shutdown (power key), as a short case-button press.
+// If SteamOS ignores the key, STOPPING falls back to RUNNING after SHUTDOWN_WAIT_MS and the count starts over.
+static uint32_t used_at;
+static bool auto_off_warned;
+static volatile bool ext_used;   // web page request / `busy` from the BC-250 (SSH session) since the last tick
+
+void app_note_use(void) { ext_used = true; }
+static uint32_t auto_off_seen_settings;
+
+static bool auto_off_counting(void) { return cyw43_ok && state == ST_RUNNING && settings.auto_off_min; }
+
+static void auto_off_status(int* min, long* in_s) {
+    *min = settings.auto_off_min;
+    *in_s = -1;
+    if (!auto_off_counting()) return;
+    uint32_t lim = (uint32_t)settings.auto_off_min * 60000u, idle = now_ms() - used_at;
+    *in_s = idle >= lim ? 0 : (long)((lim - idle) / 1000);
+}
+
+static void auto_off_task(uint32_t t, bool used) {
+    if (!auto_off_counting() || auto_off_seen_settings != settings_version) {
+        // not counting (console not running, setting off) or the setting changed: start over from now
+        auto_off_seen_settings = settings_version;
+        used_at = t;
+        auto_off_warned = false;
+        return;
+    }
+    if (used) {
+        if (auto_off_warned) printf("bc250: auto-off: used again - not turning off\n");
+        used_at = t;
+        auto_off_warned = false;
+        return;
+    }
+    uint32_t lim = (uint32_t)settings.auto_off_min * 60000u, idle = t - used_at;
+    if (!auto_off_warned && lim > 2 * AUTO_OFF_WARN_MS && idle >= lim - AUTO_OFF_WARN_MS) {
+        auto_off_warned = true;
+        printf("bc250: auto-off: not used for %lu min - turning off in %lu s unless a controller is used\n",
+               (unsigned long)(idle / 60000), (unsigned long)((lim - idle) / 1000));
+        for (int i = 0; i < MAX_PADS; i++)
+            if (pads[i].used) bt_rumble((uint8_t)i, 255, 255);   // warning buzz; it stops by itself
+        net_notify_change();
+    }
+    if (idle >= lim) {
+        printf("bc250: auto-off: not used for %u min - shutting down\n", settings.auto_off_min);
+        if (request_power_key()) set_state(ST_STOPPING);
+        else printf("bc250: auto-off: USB not connected - cannot send power key; trying again after %u min\n",
+                    settings.auto_off_min);
+        used_at = t;
+        auto_off_warned = false;
+    }
+}
+
 void app_get_status(app_status_t* st) {
     st->state = state_name[state];
     st->psu = gpio_get(PIN_PSU);
     st->uptime_s = now_ms() / 1000;
     st->pairing = cyw43_ok && bt_pairing_active();
+    auto_off_status(&st->auto_off_min, &st->auto_off_in_s);
+    st->restarts = watchdog_hw->scratch[1];
+    st->bt_on = cyw43_ok;
+    st->bt_dead = bt_dead;
     st->pads = 0;
     st->battery_min = -1;
     for (int i = 0; i < MAX_PADS; i++) {
@@ -436,9 +496,15 @@ static void app_tick(uint32_t t) {
     bool ev_conn = bt_ev_connected != seen_connected;
     bool ev_sys = bt_ev_system_button != seen_system;
     bool ev_act = bt_ev_activity != seen_activity;
+    bool ev_input = bt_ev_input != seen_input;
     seen_connected = bt_ev_connected;
     seen_system = bt_ev_system_button;
     seen_activity = bt_ev_activity;
+    seen_input = bt_ev_input;
+
+    bool ext = ext_used;
+    ext_used = false;
+    auto_off_task(t, ev_input || ev_conn || ev_sys || ext || btn != BTN_NONE || (btn_db.stable && !btn_long_fired));   // v11
 
     // Hold 5 s: force off, whatever is happening
     if (btn == BTN_LONG && state != ST_OFF) {
@@ -546,6 +612,7 @@ static void app_tick(uint32_t t) {
         print_status();
     }
     log_task();   // USB serial log port (idle identity only)
+    log_keep_task(t);   // v11: important lines -> flash (rate-limited)
     if (cyw43_ok) {
         net_requests();
         battery_task(t);

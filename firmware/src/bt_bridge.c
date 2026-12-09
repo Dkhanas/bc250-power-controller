@@ -22,12 +22,13 @@
 #error "CONFIG_BLUEPAD32_MAX_DEVICES (sdkconfig.h) must be >= MAX_PADS (config.h)"
 #endif
 
-volatile uint32_t bt_ev_connected, bt_ev_system_button, bt_ev_activity;
+volatile uint32_t bt_ev_connected, bt_ev_system_button, bt_ev_activity, bt_ev_input;
 
 // Per slot Bluetooth-side state
 typedef struct {
     uni_hid_device_t* dev;
     uint32_t prev_buttons;
+    int32_t used_axes[6];   // v11: sticks + triggers when last counted as "used" (auto-off)
     report_parse_input_report_fn_t orig_input;
     report_parse_feature_report_fn_t orig_feature;
     // feature-report fetching
@@ -378,6 +379,9 @@ static uni_error_t p_on_device_ready(uni_hid_device_t* d) {
     else if (d->controller_type == CONTROLLER_TYPE_PS4Controller) p->kind = NAT_DS4;
     else if (d->controller_type == CONTROLLER_TYPE_SwitchProController) p->kind = NAT_SWITCH;
     p->pid = d->product_id;
+    p->battery = 0;   // v11: no value from a controller that used this slot before
+    p->bat_level = 0;
+    p->charging = p->usb_power = false;
     uni_bt_conn_get_address(&d->conn, p->mac);
     memset(&p->feat_calib, 0, sizeof(pkt_t));
     memset(&p->feat_pairing, 0, sizeof(pkt_t));
@@ -421,10 +425,38 @@ static void p_on_controller_data(uni_hid_device_t* d, uni_controller_t* ctl) {
     int i = slot_of(d);
     if (i < 0) return;
     const uni_gamepad_t* gp = &ctl->gamepad;
-    pads[i].battery = ctl->battery;   // v8
+    // v8: battery. v11: Bluepad32 clears its data before every report, and the Xbox sends its battery only now and
+    // then (report 4), so keep the last real value. And Xbox's "battery strength" byte isn't 0-255 but flags
+    // (O R E C M M L L: online, -, error, charging, power source, level 0-3), see xpadneo docs/reports.
+    if (d->controller_type == CONTROLLER_TYPE_XBoxOneController) {
+        uint8_t f = ctl->battery;
+        if (f & 0x80) {   // online bit: this was the battery report
+            static const uint8_t pct[4] = {10, 40, 70, 100};   // Microsoft's mapping of the four levels
+            uint8_t mode = (f >> 2) & 3, lvl = f & 3;
+            pads[i].charging = (f & 0x10) != 0;
+            pads[i].usb_power = mode == 0;
+            pads[i].bat_level = mode == 0 ? 0 : (uint8_t)(lvl + 1);
+            pads[i].battery = mode == 0 ? 0 : (uint8_t)(1 + pct[lvl] * 250 / 100);
+        }
+    } else if (ctl->battery) {
+        pads[i].battery = ctl->battery;
+    }
     uint32_t now_buttons = ((uint32_t)gp->buttons) | ((uint32_t)gp->misc_buttons << 16) | ((uint32_t)gp->dpad << 24);
-    if (now_buttons & ~bs[i].prev_buttons) bt_ev_activity++;   // a new press
+    if (now_buttons & ~bs[i].prev_buttons) {   // a new press
+        bt_ev_activity++;
+        bt_ev_input++;
+    }
     bs[i].prev_buttons = now_buttons;
+    // v11: a stick or trigger moved clearly (not just noise / drift) also counts as "used"
+    const int32_t ax[6] = {gp->axis_x, gp->axis_y, gp->axis_rx, gp->axis_ry, gp->brake, gp->throttle};
+    for (int k = 0; k < 6; k++) {
+        int32_t dlt = ax[k] - bs[i].used_axes[k];
+        if (dlt > AUTO_OFF_AXIS_MOVE || dlt < -AUTO_OFF_AXIS_MOVE) {
+            memcpy(bs[i].used_axes, ax, sizeof(ax));
+            bt_ev_input++;
+            break;
+        }
+    }
 
     xinput_report_t r;
     to_xinput(gp, &r);
@@ -637,6 +669,10 @@ int bt_controllers(bt_ctrl_info_t* out, int max) {
                     int p = ((int)pads[s].battery - 1) * 100 / 250;
                     c->battery = p > 100 ? 100 : p;
                 }
+                static const char* const lv[] = {"", "critical", "low", "medium", "full"};
+                snprintf(c->level, sizeof(c->level), "%s", lv[pads[s].bat_level < 5 ? pads[s].bat_level : 0]);
+                c->charging = pads[s].charging;
+                c->usb = pads[s].usb_power;
             }
         }
     }
@@ -965,6 +1001,17 @@ void bt_health_status(uint32_t t, char* buf, int len) {
              h_last_ok ? (unsigned long)((t - h_last_ok) / 1000) : 0ul, (unsigned long)h_conn_events,
              (unsigned long)h_conn_failed, (unsigned long)rec_ok_total, (unsigned long)rec_total,
              (unsigned long)kb_restores, bt_gave_up ? " GAVE-UP" : "", n);
+}
+
+void bt_health_info(uint32_t t, bt_health_t* h) {
+    h->ready = bt_stack_ready();
+    h->last_ok_s = h_last_ok ? (t - h_last_ok) / 1000 : 0;
+    h->conn_try = h_conn_events;
+    h->conn_fail = h_conn_failed;
+    h->repairs_ok = rec_ok_total;
+    h->repairs = rec_total;
+    h->keys_restored = kb_restores;
+    h->gave_up = bt_gave_up;
 }
 
 // ------------------------------------------------------------------ API

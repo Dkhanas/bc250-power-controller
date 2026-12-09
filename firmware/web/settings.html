@@ -8,222 +8,99 @@
 </head>
 <body>
 <main>
+  <a class="back" href="/">&lsaquo; BC-250</a>
   <h1>Settings</h1>
-
-  <div class="card">
-    <h2>Wi-Fi</h2>
-    <div class="mut" id="wnow"></div>
-    <label for="net">Network</label>
-    <select id="net" onchange="netChanged()"><option value="">Loading…</option></select>
-    <div id="manual" style="display:none"><label for="ssid">Network name</label><input id="ssid" autocomplete="off" autocapitalize="none"></div>
-    <label for="pass">Password</label><input id="pass" type="password" autocomplete="new-password" placeholder="unchanged">
-    <div class="mut" style="margin-top:6px">2.4 GHz only. After changing the network, the page answers again once your phone is on that network too.</div>
-    <label for="mode">Wi-Fi is on</label>
-    <select id="mode">
-      <option value="2">Only when I turn it on (button 8 s)</option>
-      <option value="1">Only while the console is off</option>
-      <option value="0">Always</option>
-      <option value="3">Never</option>
-    </select>
-    <div class="mut" id="modehelp" style="margin-top:6px"></div>
+  <div class="card menu">
+    <a class="link" href="/settings/wifi"><div class="grow"><div class="name">Wi-Fi</div><div class="mut" id="v_wifi"></div></div></a>
+    <a class="link" href="/settings/power"><div class="grow"><div class="name">Turn off when not used</div><div class="mut" id="v_power"></div></div></a>
+    <a class="link" href="/settings/pin"><div class="grow"><div class="name">PIN</div><div class="mut" id="v_pin"></div></div></a>
+    <a class="link" href="/settings/ha" id="l_ha" style="display:none"><div class="grow"><div class="name">Home Assistant</div><div class="mut" id="v_ha"></div></div></a>
+    <a class="link" href="/settings/firmware"><div class="grow"><div class="name">Firmware</div><div class="mut" id="v_fw"></div></div></a>
   </div>
-
-  <div class="card">
-    <h2>PIN for the buttons</h2>
-    <div class="mut" id="pinnow"></div>
-    <label for="pin">New PIN</label><input id="pin" type="password" inputmode="numeric" autocomplete="new-password">
-    <div class="chk"><input type="checkbox" id="pinclear"><label for="pinclear" style="margin:0">Remove the PIN</label></div>
+  <div class="card menu">
+    <a class="link" href="/settings/status"><div class="grow"><div class="name">Status<span class="dotw" id="w_dot" style="display:none"></span></div><div class="mut" id="v_status"></div></div></a>
+    <a class="link" href="/settings/log"><div class="grow"><div class="name">Log</div><div class="mut">What the Pico did, for troubleshooting</div></div></a>
   </div>
-
-  <details class="card" id="hacard" style="display:none">
-    <summary><b>Home Assistant (MQTT)</b> <span class="mut">optional</span></summary>
-    <label for="mh">Broker address (empty = off)</label><input id="mh" autocomplete="off" autocapitalize="none">
-    <label for="mp">Port</label><input id="mp" type="number" min="1" max="65535">
-    <label for="mu">User</label><input id="mu" autocomplete="off" autocapitalize="none">
-    <label for="mw">Password</label><input id="mw" type="password" autocomplete="new-password">
-    <div class="mut" style="margin-top:6px">The BC-250 then appears in Home Assistant by itself (MQTT discovery).</div>
-  </details>
-
-  <button onclick="save()" id="save">Save</button>
-  <div id="msg" class="mut" style="margin-top:10px;min-height:20px"></div>
-
-  <div class="card" id="fwcard" style="margin-top:16px">
-    <h2>Firmware</h2>
-    <div class="mut" id="fwnow">…</div>
-    <div id="fwmsg" style="margin-top:8px"></div>
-    <div id="fwup" style="display:none">
-      <label for="fwfile">New firmware (.uf2)</label>
-      <input id="fwfile" type="file" accept=".uf2">
-      <div class="mut" style="margin-top:6px">From the GitHub Release: <b>bc250_power_vX.uf2</b>
-        (or <b>…_ha.uf2</b> with Home Assistant). The console must be off. The Pico restarts (about 20 s); if the
-        new firmware doesn't start properly, it goes back to this one by itself. Settings and controllers stay.</div>
-      <button class="sec" id="fwgo" onclick="fwUpdate()" style="margin-top:12px">Update firmware</button>
-      <progress id="fwprog" max="100" value="0" style="width:100%;display:none;margin-top:10px"></progress>
-    </div>
-  </div>
-  <div class="foot"><a href="/">Back</a></div>
+  <div id="msg" class="mut"></div>
 </main>
 <script src="/app.js"></script>
 <script>
-let cur = {};
-
-function netChanged() {
-  const v = $('net').value;
-  $('manual').style.display = v === '__other' ? 'block' : 'none';
-  $('pass').placeholder = (v === cur.ssid) ? 'unchanged' : '';
+// Values are remembered in this browser and shown at once; the Pico's answers then replace them.
+const CACHE = 'bc250-menu';
+let cache = {};
+try { cache = JSON.parse(localStorage.getItem(CACHE) || '{}'); } catch (e) {}
+function put(id, text, cls) {
+  const e = $(id);
+  if (!e) return;
+  e.textContent = text;
+  e.className = cls || 'mut';
+  cache[id] = [text, cls || 'mut'];
 }
+function save() { try { localStorage.setItem(CACHE, JSON.stringify(cache)); } catch (e) {} }
+Object.keys(cache).forEach(id => {
+  if (id === 'l_ha') { $('l_ha').style.display = cache.l_ha ? '' : 'none'; return; }
+  if (id === 'w_dot') { $('w_dot').style.display = cache.w_dot ? '' : 'none'; return; }
+  put(id, cache[id][0], cache[id][1]);
+});
 
-async function loadNets() {
-  try {
-    await post('/api/networks/scan');
-    for (let k = 0; k < 8; k++) {   // scanning takes a few seconds
-      const r = await (await fetch('/api/networks')).json();
-      if (!r.scanning || k === 7) { fill(r.list); return; }
-      await new Promise(res => setTimeout(res, 1000));
-    }
-  } catch (e) { fill([]); }
-}
-function fill(list) {
-  const sel = $('net');
-  const names = list.map(n => n.ssid);
-  if (cur.ssid && !names.includes(cur.ssid)) names.unshift(cur.ssid);
-  sel.innerHTML = names.map(n => '<option value="' + esc(n) + '">' + esc(n) + (n === cur.ssid ? ' (current)' : '') + '</option>').join('') +
-    '<option value="__other">Other network…</option>';
-  sel.value = cur.ssid || (names[0] || '__other');
-  netChanged();
-}
-
-async function load() {
-  const r = await api('/api/settings');
-  if (!r || !r.ok) { $('msg').textContent = 'Could not load settings'; return; }
-  cur = await r.json();
-  $('wnow').textContent = cur.ssid ? 'Connected to ' + cur.ssid : 'No network saved';
-  $('pinnow').textContent = cur.pin ? 'A PIN is set.' : 'No PIN: anyone on your network can use the buttons.';
-  if (cur.ha) $('hacard').style.display = '';   // only the Home Assistant firmware has this section
-  $('mode').value = String(cur.wifi_mode);
-  modeHelp();
-  $('mh').value = cur.mqtt_host; $('mp').value = cur.mqtt_port; $('mu').value = cur.mqtt_user;
-  $('mw').placeholder = cur.mqtt_pass ? 'unchanged' : '';
-  loadNets();
-}
-
-const HELP = {
-  '2': 'Off normally. To use this page: console off, hold the case button 8 s until the LED stays lit, release. Wi-Fi then stays on until the page has not been used for 30 min. Home Assistant only works while it is on.',
-  '1': 'Off while you play, so it never disturbs the controllers. While the console is off, you can power it on from here or Home Assistant.',
-  '0': 'Always reachable (page and Home Assistant). Wi-Fi and Bluetooth share one radio: if controllers lag, choose another mode.',
-  '3': 'Off. Holding the case button 8 s (console off) still turns it on for 30 min.'
-};
-function modeHelp() { $('modehelp').textContent = HELP[$('mode').value] || ''; }
-document.addEventListener('DOMContentLoaded', () => $('mode').addEventListener('change', modeHelp));
-
-async function save() {
-  const v = $('net').value;
-  const f = {
-    ssid: v === '__other' ? $('ssid').value.trim() : v,
-    pass: $('pass').value,
-    wifi_mode: $('mode').value,
-    pin: $('pin').value, pin_clear: $('pinclear').checked ? '1' : ''
-  };
-  if (cur.ha) Object.assign(f, { mqtt_host: $('mh').value.trim(), mqtt_port: $('mp').value || '1883',
-                                 mqtt_user: $('mu').value.trim(), mqtt_pass: $('mw').value });
-  $('save').disabled = true;
-  $('msg').textContent = 'Saving…';
-  const r = await post('/api/settings', f);
-  $('save').disabled = false;
-  if (r && r.ok) {
-    const j = await r.json();
-    $('msg').textContent = j.msg;
-    if (f.pin_clear) setPin(''); else if (f.pin) setPin(f.pin);
-    $('pass').value = ''; $('mw').value = ''; $('pin').value = ''; $('pinclear').checked = false;
-  } else {
-    $('msg').textContent = 'Failed' + (r ? ' (' + r.status + ')' : '');
+// GET JSON with a 5 s limit and one retry
+async function getJSON(url, useApi) {
+  for (let k = 0; k < 2; k++) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 5000);
+    try {
+      const r = useApi ? await api(url, { signal: ctl.signal, cache: 'no-store' })
+                       : await fetch(url, { signal: ctl.signal, cache: 'no-store' });
+      clearTimeout(timer);
+      if (r && r.ok) return await r.json();
+      if (r && r.status === 403) return null;
+    } catch (e) { clearTimeout(timer); }
   }
+  return null;
 }
-load();
 
-// ---- firmware update (v9)
-let fw = null;
-async function loadFw() {
-  let s;
-  try { s = await (await fetch('/api/status', { cache: 'no-store' })).json(); } catch (e) { return null; }
-  fw = s;
+let autoOff = null;
+async function loadSettingsPart() {
+  const cur = await getJSON('/api/settings', true);
+  if (!cur) return false;
+  put('v_wifi', (cur.ssid || 'No network saved') + ' · ' + (WIFI_MODES[cur.wifi_mode] || ''));
+  put('v_pin', cur.pin ? 'Set' : 'Not set: anyone on your network can use the buttons');
+  $('l_ha').style.display = cur.ha ? '' : 'none';
+  cache.l_ha = !!cur.ha;
+  if (cur.ha) put('v_ha', cur.mqtt_host ? cur.mqtt_host + ':' + cur.mqtt_port : 'Off');
+  autoOff = cur.auto_off;
+  return true;
+}
+async function loadStatusPart() {   // firmware + auto-off countdown
+  const s = await getJSON('/api/status');
+  if (!s) return false;
   const f = s.fw || {};
-  $('fwnow').textContent = 'Running ' + s.version + (f.web_update ? ' (slot ' + f.slot + ')' : '') + '.';
-  $('fwmsg').textContent = f.msg || '';
-  $('fwmsg').className = /failed|didn't|went back/.test(f.msg || '') ? 'bad' : (/✓/.test(f.msg || '') ? 'ok' : 'mut');
-  if (!f.web_update) {
-    $('fwup').style.display = 'none';
-    $('fwmsg').className = 'mut';
-    $('fwmsg').textContent = (f.msg ? f.msg + ' ' : '') + 'Updating from here needs the two firmware slots. Copy ' +
-      'bc250_power_' + s.version.replace(/-ha$/, '') + (/-ha$/.test(s.version) ? '_ha' : '') + '.uf2 over USB once ' +
-      '(BOOTSEL) and leave the Pico plugged in for 10 s: it sets the slots up by itself.';
-  } else {
-    $('fwup').style.display = '';
-    $('fwgo').disabled = s.power === 'ON' || f.trial || f.busy;
-    if (s.power === 'ON') $('fwmsg').textContent = 'Switch the console off to update the firmware.';
-  }
-  return s;
+  put('v_fw', s.version + (f.web_update ? ' (slot ' + f.slot + ')' : '') + (f.prev && f.prev.ok ? ' · previous: ' + f.prev.version : ''));
+  const ao = s.auto_off || {};
+  const min = autoOff !== null ? autoOff : ao.min;
+  put('v_power', !min ? 'Never'
+    : ao.in >= 0 ? 'Turns off in ' + (ao.in <= 60 ? ao.in + ' s' : Math.ceil(ao.in / 60) + ' min') + ' unless used'
+    : 'After ' + minutesText(min) + ' without use');
+  return true;
 }
-
-function uploadFile(file) {
-  return new Promise(res => {
-    const x = new XMLHttpRequest();
-    x.open('POST', '/api/update');
-    x.setRequestHeader('X-PIN', pin());
-    x.setRequestHeader('Content-Type', 'application/octet-stream');
-    x.upload.onprogress = e => { if (e.lengthComputable) $('fwprog').value = Math.round(e.loaded * 100 / e.total); };
-    x.onload = () => { let j = {}; try { j = JSON.parse(x.responseText); } catch (e) {} res({ status: x.status, j: j }); };
-    x.onerror = () => res({ status: 0, j: {} });
-    x.send(file);
-  });
+async function loadDiagPart() {   // warnings
+  const d = await getJSON('/api/diag');
+  if (!d) return false;
+  $('w_dot').style.display = d.warn.length ? '' : 'none';
+  cache.w_dot = d.warn.length > 0;
+  put('v_status', d.warn.length ? d.warn[0] + (d.warn.length > 1 ? ' (+' + (d.warn.length - 1) + ')' : '')
+                                : 'All fine · running for ' + duration(d.uptime), d.warn.length ? 'bad' : 'mut');
+  return true;
 }
-const wait = ms => new Promise(r => setTimeout(r, ms));
-
-async function fwUpdate() {
-  const file = $('fwfile').files[0];
-  if (!file) { $('fwfile').click(); return; }
-  if (!/\.uf2$/i.test(file.name) || file.size % 512) { alert('Choose a .uf2 firmware file.'); return; }
-  const haNow = /-ha$/.test(fw.version), haFile = /_ha\.uf2$/i.test(file.name);
-  if (haNow !== haFile && !confirm(haFile ? 'This is the Home Assistant firmware - install it?'
-                                          : 'This firmware has no Home Assistant (you run the Home Assistant one) - install it?')) return;
-  const before = (await loadFw()) || fw;
-  if ($('fwgo').disabled) return;   // console on / update busy (loadFw says why)
-  $('fwgo').disabled = true;
-  $('fwprog').style.display = '';
-  $('fwprog').value = 0;
-  $('fwmsg').className = 'mut';
-  $('fwmsg').textContent = 'Sending ' + file.name + '…';
-  let r = await uploadFile(file);
-  if (r.status === 403 && /PIN/.test(r.j.msg || '')) { setPin(prompt('PIN') || ''); r = await uploadFile(file); }
-  $('fwprog').style.display = 'none';
-  if (r.status !== 200) {
-    await loadFw();
-    $('fwmsg').className = 'bad';
-    $('fwmsg').textContent = r.j.msg || (r.status ? 'Update failed (' + r.status + ')' :
-      'The upload broke off. ' + ((fw && fw.fw && fw.fw.msg) || 'Try again.'));
-    $('fwgo').disabled = false;
-    return;
-  }
-  // Restarting: wait until the Pico answers again, then show what it runs
-  $('fwmsg').textContent = r.j.msg;
-  const t0 = Date.now();
-  await wait(5000);
-  while (Date.now() - t0 < 150000) {
-    const s = await loadFw();
-    if (s && s.uptime < (before.uptime + (Date.now() - t0) / 1000) - 2) {   // it has restarted
-      if (s.fw.trial) { $('fwmsg').className = 'mut'; $('fwmsg').textContent = 'New firmware ' + s.version + ' is starting…'; }
-      else return;   // loadFw() shows the result ("Updated to … ✓" or "went back")
-    } else {
-      $('fwmsg').className = 'mut';
-      $('fwmsg').textContent = 'Restarting… (' + Math.round((Date.now() - t0) / 1000) + ' s)';
-    }
-    await wait(2000);
-  }
-  $('fwmsg').className = 'bad';
-  $('fwmsg').textContent = 'The BC-250 page doesn\'t answer. Wait a minute and reload; if Wi-Fi is set to "only when I ' +
-    'turn it on", hold the case button 8 s.';
+async function refresh(first) {
+  // all at once; settings (which may ask for the PIN) only on the first load
+  const [okSet, okSt, okDiag] = await Promise.all([first ? loadSettingsPart() : true, loadStatusPart(), loadDiagPart()]);
+  save();
+  $('msg').className = 'mut';
+  $('msg').textContent = okSet && okSt && okDiag ? '' : 'The BC-250 didn\'t answer everything - showing the last known values.';
 }
-loadFw();
+refresh(true);
+setInterval(() => refresh(false), 10000);
 </script>
 </body>
 </html>

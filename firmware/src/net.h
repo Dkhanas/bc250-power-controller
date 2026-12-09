@@ -17,11 +17,17 @@ typedef struct {
     int pads;               // connected controllers
     int battery_min;        // lowest battery in %, -1 = unknown / none
     int battery[MAX_PADS];  // per slot, -1 = no controller or unknown
+    int auto_off_min;       // v11: turn off after this many minutes without use, 0 = never
+    long auto_off_in_s;     // v11: seconds until that shutdown, -1 = not counting (console not running / never)
+    uint32_t restarts;      // v11: Pico self-restarts since power-on
+    bool bt_on;             // v11: Bluetooth chip started (cyw43 init ok)
+    bool bt_dead;           // v11: Bluetooth repairs didn't help (Pico restarts after the next power-off)
 } app_status_t;
 
 // Provided by main.c
 void app_get_status(app_status_t* s);
 void app_request(net_req_t r);
+void app_note_use(void);   // v11: the console counts as "used" now (web page open, `busy` from the BC-250) - auto-off
 
 void net_init(void);              // once, after settings_load()
 void net_task(uint32_t now_ms);   // main loop, lock held

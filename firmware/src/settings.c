@@ -5,12 +5,15 @@
 #include <string.h>
 
 #include "btstack_tlv.h"
+#include "config.h"
 #include "net.h"
 
 #define SETTINGS_TAG   0x4243534Eu   // 'B' 'C' 'S' 'N'
 #define SETTINGS_MAGIC 0xBC250008u
 
 settings_t settings;
+// v11 added auto_off_min into the old padding: the stored size must stay the same, or saved settings would be lost
+_Static_assert(sizeof(settings_t) == 284, "settings_t size changed - saved settings would no longer load");
 volatile uint32_t settings_version;
 
 static bool tlv(const btstack_tlv_t** impl, void** ctx) {
@@ -37,13 +40,16 @@ void settings_load(void) {
             settings.pin[sizeof(settings.pin) - 1] = 0;
         }
     }
-    if (settings.magic != SETTINGS_MAGIC) settings.wifi_mode = WIFI_MODE_ON_REQUEST;   // nothing saved yet
-    if (settings.wifi_mode > WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_ON_REQUEST;
+    // v11: default "only while the console is off" (was "only when turned on"); a mode saved earlier is kept
+    if (settings.magic != SETTINGS_MAGIC) settings.wifi_mode = WIFI_MODE_WHILE_OFF;   // nothing saved yet
+    if (settings.wifi_mode > WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_WHILE_OFF;
+    if (settings.auto_off_min > AUTO_OFF_MAX_MIN) settings.auto_off_min = 0;
     settings.magic = SETTINGS_MAGIC;
     if (!settings.mqtt_port) settings.mqtt_port = 1883;
-    printf("bc250: settings: wifi %s (%s), mqtt %s, web pin %s\n", settings.ssid[0] ? "set" : "not set",
+    printf("bc250: settings: wifi %s (%s), mqtt %s, web pin %s, auto-off %s%u min\n", settings.ssid[0] ? "set" : "not set",
            net_mode_name(settings.wifi_mode),
-           settings.mqtt_host[0] ? "set" : "off", settings.pin[0] ? "set" : "off");
+           settings.mqtt_host[0] ? "set" : "off", settings.pin[0] ? "set" : "off",
+           settings.auto_off_min ? "after " : "never - ", settings.auto_off_min);
 }
 
 void settings_save(void) {
@@ -153,6 +159,21 @@ bool settings_command(const char* line) {
             take(settings.pin, sizeof(settings.pin), a, ' ');
             settings_save();
             printf("bc250: web pin: set (the web page asks for it once)\n");
+        }
+        return true;
+    }
+    if (starts(line, "autooff")) {   // v11
+        const char* a = line + 7;
+        while (*a == ' ') a++;
+        int m = strcmp(a, "off") == 0 ? 0 : atoi(a);
+        if (!*a || (m == 0 && strcmp(a, "off") != 0 && strcmp(a, "0") != 0) || m < 0 || m > AUTO_OFF_MAX_MIN) {
+            printf("bc250: usage: autooff MINUTES (1-%d)   or   autooff off   - now: %u min (0 = never)\n",
+                   AUTO_OFF_MAX_MIN, settings.auto_off_min);
+        } else {
+            settings.auto_off_min = (uint16_t)m;
+            settings_save();
+            if (m) printf("bc250: auto-off: clean shutdown after %d min without use\n", m);
+            else printf("bc250: auto-off: off\n");
         }
         return true;
     }

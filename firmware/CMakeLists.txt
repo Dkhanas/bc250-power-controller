@@ -25,7 +25,7 @@ pico_sdk_init()
 
 # Firmware version. v9+: also the image version the RP2350 bootrom uses to pick between the two firmware slots
 # (A/B, see partition_table.json), so raise it for every release: MAJOR = vN, MINOR = fix number (v9.1 -> 9, 1).
-set(BC250_FW_MAJOR 10)
+set(BC250_FW_MAJOR 11)
 set(BC250_FW_MINOR 0)
 if(BC250_FW_MINOR EQUAL 0)
     set(BC250_FW_VERSION "v${BC250_FW_MAJOR}")
@@ -53,7 +53,8 @@ set(BC250_SOURCES
 
 # v8: web pages (firmware/web/) are embedded into the firmware as web_assets.h
 set(WEB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/web)
-set(WEB_FILES index.html setup.html settings.html style.css app.js manifest.webmanifest icon.png)
+set(WEB_FILES index.html setup.html settings.html settings-wifi.html settings-power.html settings-pin.html
+    settings-ha.html settings-firmware.html settings-status.html settings-log.html style.css app.js manifest.webmanifest icon.png)
 list(TRANSFORM WEB_FILES PREPEND ${WEB_DIR}/ OUTPUT_VARIABLE WEB_DEPS)
 set(WEB_HDR ${CMAKE_CURRENT_BINARY_DIR}/generated/web_assets.h)
 add_custom_command(OUTPUT ${WEB_HDR}

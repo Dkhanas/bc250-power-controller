@@ -35,6 +35,9 @@ typedef struct {
     uint16_t pid;           // real product id (DS4 v1/v2, DualSense / Edge)
     uint8_t mac[6];         // Bluetooth address, display order (MSB first)
     uint8_t battery;        // v8: 0 = unknown, 1 = empty .. 255 = full (from Bluepad32)
+    uint8_t bat_level;      // v11: Xbox reports only a level: 0 = exact %, 1 critical, 2 low, 3 medium, 4 full
+    bool charging;          // v11: Xbox: battery pack is charging
+    bool usb_power;         // v11: Xbox: powered by the cable, no battery level
 
     // Raw feature reports from the controller (report id first)
     pkt_t feat_calib;       // DS4 / DS5: 0x05

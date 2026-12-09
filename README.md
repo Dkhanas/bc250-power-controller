@@ -7,7 +7,7 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 - **Case button held 5 s:** force the PSU off
 - **Wi-Fi (optional):** a phone page / home-screen icon (`http://bc250.local`): power on, shut down, your controllers
   with battery, pair new ones, forget old ones. **Home Assistant** via MQTT (separate firmware file). Set up from your phone in a minute.
-  Wi-Fi runs only when you want it: on request (default), only while the console is off, always, or never
+  Wi-Fi runs only when you want it: only while the console is off (default from v11), on request, always, or never
 - **Low-battery warning:** the controller rumbles and the button LED blinks when a DualSense / DualShock is at 20 % or less
 - **Case button held 8 s (console off):** Wi-Fi on for the phone page
 - **Case button double-click:** pairing window, which accepts a new controller for 60 s. Outside it, controllers in
@@ -30,16 +30,20 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 | [`pcb/`](pcb/) | Printed board, v12: KiCad project, Gerbers for JLCPCB / PCBWay / Aisler, notes |
 | [`perfboard/`](perfboard/) | Test board on a 70×90 mm perfboard: hole-by-hole map |
 | [`.github/workflows/`](.github/workflows/) | Automatic firmware build on GitHub; a version tag (`v9`) publishes a Release with the `.uf2` files |
+| [`steamos/`](steamos/README.md) | SteamOS setup, one command: case button = full shutdown, `bc250` command, log port without sudo, SSH keep-awake, monitor (temperatures, stutters). Also `bc250-steamos-setup.sh`, the full BC-250 SteamOS setup / after-update script |
 | [`docs/`](docs/) | Build plan (wiring to the BC-250, SteamOS settings, mounting) and [pin drawings](docs/pinout.md) of every connector |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release notes: what's new, fixed and known issues in each firmware and PCB version |
 | [`bom.csv`](bom.csv) | Parts list for both boards (opens in Excel; GitHub shows it as a table) |
 
 ## Quick start
 
-1. **Flash (once, over USB):** hold BOOTSEL on the Pico, plug it into a PC, copy `firmware/release/bc250_power_v10.uf2`
-   onto the `RP2350` drive (or `bc250_power_v10_ha.uf2` if you use Home Assistant) and leave it plugged in for 10 s.
+1. **Flash (once, over USB):** hold BOOTSEL on the Pico, plug it into a PC, copy `firmware/release/bc250_power_v11.uf2`
+   onto the `RP2350` drive (or `bc250_power_v11_ha.uf2` if you use Home Assistant) and leave it plugged in for 10 s.
    Later versions: from the phone page, Settings → Firmware (see [`firmware/README.md`](firmware/README.md#flash-it)).
-2. **BC-250:** AUTO_PWRON jumper on pins 1–2; SteamOS `HandlePowerKey=poweroff`.
+2. **BC-250:** AUTO_PWRON jumper on pins 1–2. **SteamOS, once:** in Konsole run
+   `curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash`
+   (case button = full shutdown in Desktop and Game Mode, `bc250` command; see [`steamos/`](steamos/README.md)).
+   `bc250-steamos-setup.sh` users (now in [`steamos/`](steamos/README.md)): it runs this itself (`pico`, `finish`, `post-update`).
 3. **Wire** per [`docs/build-plan.md`](docs/build-plan.md) (Pico GP15 -> PSU, GP17 <- button, GP16 -> LED, GP2 <- TPM pin 9).
    Pin drawings of every connector (BC-250 J4003 / TPMS1, ATX, board headers, Pico): [`docs/pinout.md`](docs/pinout.md).
 4. **Pair a controller:** double-click the case button (LED double-blinks), then put the controller in
@@ -88,8 +92,9 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
   so a quick press of PS right after power-off does nothing.
 
 **Power and shutdown**
-- **The shutdown key is a USB "Power" key.** SteamOS has to be set to `HandlePowerKey=poweroff`. Gaming mode or an
-  inhibitor can swallow it; then press again, or hold 5 s.
+- **The shutdown key is a USB "Power" key.** KDE and Steam hold it, so the SteamOS setup
+  ([`steamos/`](steamos/README.md)) adds a listener that powers off on the Pico's key, sets logind to power off and
+  masks sleep (it froze the board). Without it a press may do nothing or put SteamOS to sleep; hold 5 s to force off.
 - **Holding the button for 5 s cuts power hard,** with no clean shutdown, like pulling the plug.
 - **A short press while the board is booting is ignored.**
 - **"Off" is detected from TPM header pin 9.** If the board doesn't boot within 180 s, the PSU is switched off again.
