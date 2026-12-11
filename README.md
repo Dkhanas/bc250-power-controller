@@ -37,7 +37,7 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 
 ## Quick start
 
-1. **Flash (once, over USB):** hold BOOTSEL on the Pico, plug it into a PC, copy `firmware/release/bc250_power_v12.uf2`
+1. **Flash (once, over USB):** hold BOOTSEL on the Pico, plug it into a PC, copy `firmware/release/bc250_power_v12.0.0.uf2`
    onto the `RP2350` drive and leave it plugged in for 10 s (from v12 one file for everyone: Home Assistant and the
    optional buzzer are switched on in Settings).
    Later versions: from the phone page, Settings → Firmware (see [`firmware/README.md`](firmware/README.md#flash-it)).

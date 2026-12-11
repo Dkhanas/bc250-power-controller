@@ -13,9 +13,9 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
   `install.sh` next to it and no longer saves a copy to `~/bc250-backup` (removes the old one). Run it from a clone
   of this repo on the BC-250.
 
-## v12 — 2026-12-11
+## v12.0.0 — 2026-12-11
 **New: optional buzzer, and one firmware file for everyone.** Not tested on real hardware yet. Update from the page
-(console off) or over USB with `bc250_power_v12.uf2`. Settings and paired controllers stay.
+(console off) or over USB with `bc250_power_v12.0.0.uf2`. Settings and paired controllers stay.
 
 New
 - **Buzzer** (passive piezo, e.g. KY-006: S → GP18 / pin 24, − → GND): short sounds for the case button (power on,
@@ -29,10 +29,15 @@ New
 - **Wi-Fi on / off from the controller:** hold **PS + Options** or **Share + Options** (Xbox: Xbox/View + Menu,
   Switch / generic: Home/Minus + Plus) for 3 s. Off → on for 30 min, also while playing, so the page is reachable
   without going to the case; on → off. Long rumble = on, short = off.
+- Holding the case button: two high beeps the moment you reach **8 s** (console off) = let go now for Wi-Fi, together
+  with the LED staying lit. With the controller combo they come at the 3 s mark.
+- Power on from the case button: one short beep.
 - Log port: `sound normal|quiet|off`, `beep`, `buzzer`, `buzzer on|auto`, `mqtt on`; `mqtt off` now keeps the broker.
 
 Changed
 - No more `bc250_power_vX_ha.uf2`; the version no longer ends in `-ha`.
+- **Versions are now `vMAJOR.MINOR.PATCH`** (this is v12.0.0): MAJOR = big release, MINOR = new features, PATCH =
+  fixes only. Release files: `bc250_power_v12.0.0.uf2`; tags: `v12.0.0`.
 
 Fixed
 - **v11 never started from a firmware slot** (page update from an earlier v11 build went straight back, "the previous
@@ -40,6 +45,9 @@ Fixed
   range and crashed at start-up. It now reads the real flash address. The released `bc250_power_v11.uf2` has this bug:
   don't install it, go to v12.
 - The firmware page no longer calls a v12+ firmware in the other slot "-ha".
+- Saving **any** setting (sound level, auto-off, PIN, Wi-Fi mode…) dropped Wi-Fi for ~10 s while the Pico rejoined the
+  network, so the page lost it after each change. Now it rejoins only when the network name or password changes, and
+  reconnects to Home Assistant only when its own settings change.
 - Main page: after **Power on** (or Shut down / Force off) the buttons stayed clickable for a moment; they are now
   disabled at once and stay so until the Pico reports the new state (at most 8 s).
 

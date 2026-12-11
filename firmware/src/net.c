@@ -42,6 +42,7 @@ static uint8_t ap_channel;         // channel the hotspot runs on (0 = not runni
 static void wtest_abort(const char* why);
 static uint32_t req_until;         // Wi-Fi requested until (0 = no request)
 static bool forced_off;            // v12: turned off with the controller combo (until a request / console on-off)
+
 static bool console_on;            // for WIFI_MODE_WHILE_OFF
 static uint32_t console_on_at;
 
@@ -282,10 +283,21 @@ static int wtest_json(char* b, int n) {
                     wt.st == WT_RUNNING ? (long)((int32_t)(wt.deadline - now_ms_net()) / 1000) : 0L);
 }
 
+// v12: settings are saved for many reasons (sound level, auto-off, PIN...). Only a different network name or
+// password means rejoining: before, every save dropped Wi-Fi for ~10 s (the page lost the Pico after each change).
+static bool wifi_settings_changed(bool first) {
+    static char ss[sizeof(settings.ssid)], pw[sizeof(settings.pass)];
+    bool changed = first || strcmp(ss, settings.ssid) != 0 || strcmp(pw, settings.pass) != 0;
+    memcpy(ss, settings.ssid, sizeof(ss));
+    memcpy(pw, settings.pass, sizeof(pw));
+    return changed;
+}
+
 static void wifi_task(uint32_t t) {
     if (settings_version != seen_settings) {   // new / changed settings
         bool first = seen_settings == 0xFFFFFFFFu;
         seen_settings = settings_version;
+        if (!wifi_settings_changed(first)) goto settings_done;   // nothing for Wi-Fi (the mode is checked below)
         sta_fail_since = 0;
         if (ap_on && settings.ssid[0] && wt.st == WT_OK && t - wt.done_at < 1000) {
             ap_until = t + WIFI_TEST_SHOW_MS;   // checked + saved: hotspot stays until the page has shown it
@@ -298,6 +310,7 @@ static void wifi_task(uint32_t t) {
             w_retry_at = t;
         }
     }
+settings_done:
     if (bt_restarting()) return;   // the radio chip is being reset
 
     // ---- Wi-Fi allowed at all right now? (Settings: always / only while console off / only when turned on / off)
@@ -1543,8 +1556,18 @@ static void mqtt_task(uint32_t t) {
         if (!mq) return;
         mqtt_set_inpub_callback(mq, mq_incoming_topic, mq_incoming_data, NULL);
     }
-    if (settings_version != seen) {   // broker changed: reconnect with the new settings
+    // v12: only when something Home Assistant uses changed (not on every save, e.g. the sound level)
+    static char mq_cfg[sizeof(settings.mqtt_host) + sizeof(settings.mqtt_user) + sizeof(settings.mqtt_pass) + 16];
+    bool mq_changed = false;
+    if (settings_version != seen) {
         seen = settings_version;
+        char cfg[sizeof(mq_cfg)];
+        snprintf(cfg, sizeof(cfg), "%d|%s|%u|%s|%s", settings.ha_on, settings.mqtt_host, settings.mqtt_port,
+                 settings.mqtt_user, settings.mqtt_pass);
+        mq_changed = strcmp(cfg, mq_cfg) != 0;
+        memcpy(mq_cfg, cfg, sizeof(mq_cfg));
+    }
+    if (mq_changed) {   // broker changed: reconnect with the new settings
         if (mqtt_client_is_connected(mq)) {
             // v12: switched off (or broker changed): tell Home Assistant first, so the device shows "unavailable"
             char tp[40];

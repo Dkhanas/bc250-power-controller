@@ -10,7 +10,7 @@
 #include <stdint.h>
 
 typedef enum {
-    SND_POWER_ON,       // click -> power on: short rising chirp
+    SND_POWER_ON,       // click -> power on: one short beep
     SND_SHUTDOWN,       // click -> shutdown key sent: short falling chirp
     SND_IGNORED,        // click ignored (still booting / key can't be sent): one low short buzz
     SND_PAIR_OPEN,      // pairing window open: two short beeps

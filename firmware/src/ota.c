@@ -496,6 +496,8 @@ static void prev_scan(void) {
 static int prev_name(char* b, int n) {
     if (!prev.checked) prev_scan();
     if (!prev.ok) return snprintf(b, (size_t)n, "%s", "");
+    if (prev.major >= 12)   // v12.0.0+: image minor = MINOR * 100 + PATCH (CMakeLists.txt)
+        return snprintf(b, (size_t)n, "v%u.%u.%u", prev.major, prev.minor / 100u, prev.minor % 100u);
     return prev.minor ? snprintf(b, (size_t)n, "v%u.%u%s", prev.major, prev.minor, prev.ha ? "-ha" : "")
                       : snprintf(b, (size_t)n, "v%u%s", prev.major, prev.ha ? "-ha" : "");
 }

@@ -23,15 +23,19 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
-# Firmware version. v9+: also the image version the RP2350 bootrom uses to pick between the two firmware slots
-# (A/B, see partition_table.json), so raise it for every release: MAJOR = vN, MINOR = fix number (v9.1 -> 9, 1).
+# Firmware version vMAJOR.MINOR.PATCH (from v12.0.0; before: v9, v10, v11):
+#   MAJOR = a big release (new hardware support, things that change how it's used), MINOR = new features / settings,
+#   PATCH = fixes only. Raise it for every release - it is also the image version the RP2350 bootrom uses to pick
+#   between the two firmware slots (A/B, see partition_table.json). The bootrom only knows MAJOR and MINOR (16 bit),
+#   so the image gets MINOR = MINOR * 100 + PATCH (12.1.3 -> 12, 103): newer still always compares higher.
 set(BC250_FW_MAJOR 12)
 set(BC250_FW_MINOR 0)
-if(BC250_FW_MINOR EQUAL 0)
-    set(BC250_FW_VERSION "v${BC250_FW_MAJOR}")
-else()
-    set(BC250_FW_VERSION "v${BC250_FW_MAJOR}.${BC250_FW_MINOR}")
+set(BC250_FW_PATCH 0)
+if(BC250_FW_PATCH GREATER 99 OR BC250_FW_MINOR GREATER 654)
+    message(FATAL_ERROR "BC250_FW_PATCH must be 0-99 and BC250_FW_MINOR 0-654")
 endif()
+math(EXPR BC250_FW_IMAGE_MINOR "${BC250_FW_MINOR} * 100 + ${BC250_FW_PATCH}")
+set(BC250_FW_VERSION "v${BC250_FW_MAJOR}.${BC250_FW_MINOR}.${BC250_FW_PATCH}")
 message(STATUS "BC-250 firmware ${BC250_FW_VERSION}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fw_version.txt "${BC250_FW_VERSION}")   # checked by the release workflow
 
@@ -132,7 +136,7 @@ function(bc250_firmware name)
         BC250_FW_VERSION=\"${BC250_FW_VERSION}\"
         PICO_CRT0_IMAGE_TYPE_TBYB=1)   # v9: an update starts "on trial" and is kept only once it runs (ota.c)
     # v9: version (A/B choice) + SHA-256 hash in the image: the bootrom refuses a damaged firmware
-    pico_set_binary_version(${name} MAJOR ${BC250_FW_MAJOR} MINOR ${BC250_FW_MINOR})
+    pico_set_binary_version(${name} MAJOR ${BC250_FW_MAJOR} MINOR ${BC250_FW_IMAGE_MINOR})
     pico_hash_binary(${name})
     # USB belongs to the gamepad/power-key device, debug log goes to UART0 (GP0 TX)
     pico_enable_stdio_usb(${name} 0)

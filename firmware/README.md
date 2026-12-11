@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.0.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -22,7 +22,7 @@ Fallback, if the automatic set-up ever fails (log: `staying without slots`): cop
 `firmware/build/` first, wait for the drive to come back, then the firmware file.
 
 **From the page** (v9 or newer already installed with the layout above): console off, open **Settings → Firmware**,
-choose the new `bc250_power_vX.uf2`, tap **Update firmware**. Details in the v9 section below.
+choose the new `bc250_power_vX.Y.Z.uf2`, tap **Update firmware**. Details in the v9 section below.
 
 ## What it does
 | Input | State | Result |
@@ -121,7 +121,17 @@ sudo apt install git cmake ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi
 bash firmware/build.sh        # -> firmware/build/bc250_power.uf2 (downloads the libraries once into firmware/.deps/)
 ```
 **GitHub builds it too:** every push builds the firmware (Actions tab → the run → *Artifacts*). Pushing a version tag
-publishes a **Release** with the `.uf2` file (`bc250_power_v12.uf2`; up to v11 also `…_ha.uf2`): on GitHub **Actions → Firmware → Run workflow**, type `v9`, Run (or `git tag v9 && git push origin v9`).
+publishes a **Release** with the `.uf2` file (`bc250_power_v12.0.0.uf2`; up to v11 also `…_ha.uf2`): on GitHub **Actions → Firmware → Run workflow**, type `v12.0.0`, Run (or `git tag v12.0.0 && git push origin v12.0.0`).
+
+**Version numbers (from v12.0.0): `vMAJOR.MINOR.PATCH`** - set `BC250_FW_MAJOR` / `_MINOR` / `_PATCH` in
+`CMakeLists.txt`, add a `## vX.Y.Z — <date>` section to the CHANGELOG, tag `vX.Y.Z`.
+- **MAJOR** – a big release (new hardware support, something that changes how it's used): v13.0.0
+- **MINOR** – new features or settings, nothing breaks: v12.1.0
+- **PATCH** – fixes only: v12.0.1
+
+The RP2350 bootrom compares only a major and a minor number when it picks a firmware slot, so the image carries
+`MINOR × 100 + PATCH` as its minor (v12.1.3 → 12 / 103; PATCH 0-99). Never go below the installed version's MAJOR
+(e.g. back to 0.x): the Pico would treat the update as older. Up to v11 versions were just `vN` / `vN.M`.
 The Release text is that version's section in [`../CHANGELOG.md`](../CHANGELOG.md) (`## v9 — <date>`); write it before
 tagging, otherwise the release step stops with an error.
 
@@ -531,7 +541,7 @@ reason, PSU on/off, updates, "going back", auto-off shutdowns - are now also sav
 **Not tested on real hardware yet.**
 
 ### One firmware file (Home Assistant built in, off by default)
-Up to v11 Home Assistant needed its own file (`bc250_power_vX_ha.uf2`). Now there is only `bc250_power_v12.uf2`, with
+Up to v11 Home Assistant needed its own file (`bc250_power_vX_ha.uf2`). Now there is only `bc250_power_v12.0.0.uf2`, with
 the MQTT code always in it (+18 KB, plenty of room in the 2 MB slot).
 - Settings → **Home Assistant**: **Off** (default) / **On**. Off = no MQTT client at all; the broker address, user and
   password are kept for when you switch it on again. Switching off tells Home Assistant first (`availability` →
@@ -563,7 +573,7 @@ found. Three tries, the middle one counts. Log: `buzzer: found on GP18 (the pin 
 
 | Event | Sound |
 |---|---|
-| Click → power on | short rising chirp |
+| Click → power on | one short beep |
 | Click → shutdown key sent (also a second click while shutting down) | short falling chirp |
 | Click ignored (still booting, or USB not connected so the key can't be sent) | one low short buzz |
 | Pairing window opens (double click, page, Home Assistant or log port) | two short beeps |
@@ -571,7 +581,7 @@ found. Three tries, the middle one counts. Log: `buzzer: found on GP18 (the pin 
 | Pairing window closed, nothing paired | one low beep |
 | Holding past 4.5 s with the console on (force-off warning) | tick every 0.25 s until 5 s |
 | Hold 5 s → force off | long low tone |
-| Hold 8 s → Wi-Fi on (console off), or controller combo → Wi-Fi on | two high beeps |
+| Holding the case button reaches 8 s (console off) = "let go now: Wi-Fi on" (with the LED staying lit), or the controller combo reaches 3 s | two high beeps |
 | Controller combo → Wi-Fi off | high, then low beep |
 | "Turn off when not used": 1 minute left | three beeps (with the controller rumble) |
 
@@ -586,7 +596,8 @@ Hold one of these on a connected controller for **3 s** (`WIFI_COMBO_MS`):
 | 8BitDo / generic | Home + Start | Select + Start |
 
 - **Wi-Fi off → on** for 30 min after the last use of the page, exactly like holding the case button 8 s, but from
-  the couch and **also while the console is on**. Long rumble (500 ms) + two high beeps. Then open http://bc250.local.
+  the couch and **also while the console is on**. At the 3 s mark: long rumble (500 ms) + two high beeps. Then open
+  http://bc250.local.
 - **Wi-Fi on → off** right away (also when it's on because of the mode, e.g. "Always", or "Only while the console is
   off" with the console off). Short rumble (150 ms) + high-low beep. It stays off until you turn it on again (combo,
   case button 8 s) or the console switches on/off - then the mode decides again.

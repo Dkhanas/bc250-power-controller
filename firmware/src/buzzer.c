@@ -17,7 +17,7 @@ typedef struct {
     uint16_t hz, ms;
 } step_t;
 
-static const step_t s_power_on[] = {{2000, 45}, {2700, 45}, {3400, 70}};
+static const step_t s_power_on[] = {{3000, 60}};   // one short beep
 static const step_t s_shutdown[] = {{3400, 45}, {2700, 45}, {2000, 70}};
 static const step_t s_ignored[] = {{1200, 120}};
 static const step_t s_pair_open[] = {{3000, 80}, {0, 80}, {3000, 80}};

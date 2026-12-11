@@ -524,6 +524,16 @@ static void force_off_ticks(uint32_t t) {
     }
 }
 
+// Holding the button with the console off: at 8 s (WIFI_HOLD_MS) two high beeps = "release now for Wi-Fi", together
+// with the LED staying lit. Wi-Fi itself turns on when you let go, as before.
+static void wifi_hold_cue(uint32_t t) {
+    static uint32_t cued_press;   // btn_down_at of the press that already beeped
+    if (!btn_db.stable || btn_long_fired || state != ST_OFF || cued_press == btn_down_at + 1u) return;
+    if (t - btn_down_at < WIFI_HOLD_MS) return;
+    cued_press = btn_down_at + 1u;
+    buzzer_play(SND_WIFI_ON);
+}
+
 static void app_tick(uint32_t t) {
     btn_event_t btn = poll_button(t);
     debounce(&tpm_db, gpio_get(PIN_TPM), t, TPM_DEBOUNCE_MS);
@@ -557,8 +567,7 @@ static void app_tick(uint32_t t) {
     // Console off, hold 8 s and release: Wi-Fi on (v8, every Wi-Fi mode)
     if (btn == BTN_WIFI) {
         if (cyw43_ok) {
-            net_wifi_request();
-            buzzer_play(SND_WIFI_ON);
+            net_wifi_request();   // the beep already came at 8 s, while holding (wifi_hold_cue)
         } else {
             buzzer_play(SND_IGNORED);
         }
@@ -576,7 +585,7 @@ static void app_tick(uint32_t t) {
         } else {
             net_wifi_request();
             bt_rumble_ms((uint8_t)combo_slot, 220, 220, 500);
-            buzzer_play(SND_WIFI_ON);
+            buzzer_play(SND_WIFI_ON);   // at the 3 s mark, while still holding
         }
     }
 
@@ -666,6 +675,7 @@ static void app_tick(uint32_t t) {
     power_key_task(t);
     led_task(t);
     force_off_ticks(t);   // v12
+    wifi_hold_cue(t);
     if (cyw43_ok) pairing_sounds();
     buzzer_task(t);
 

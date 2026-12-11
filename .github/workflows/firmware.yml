@@ -2,8 +2,9 @@
 # The .uf2 file (v12: one file, Home Assistant built in; + the v9 partition table as a fallback) are attached to each run
 # (Actions tab -> run -> Artifacts). A GitHub Release with the firmware file and the "## v9" notes from
 # CHANGELOG.md is published either
-#   - from GitHub: Actions tab -> Firmware -> "Run workflow" -> type the version (v8) -> Run, or
-#   - from the command line: git tag v8 && git push origin v8
+#   - from GitHub: Actions tab -> Firmware -> "Run workflow" -> type the version (v12.0.0) -> Run, or
+#   - from the command line: git tag v12.0.0 && git push origin v12.0.0
+# Versions are vMAJOR.MINOR.PATCH from v12.0.0 (firmware/CMakeLists.txt, BC250_FW_MAJOR/MINOR/PATCH).
 # Running it again for an existing version replaces the files and notes of that Release.
 name: Firmware
 
@@ -15,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version to publish, e.g. v8 (empty = only build)'
+        description: 'Release version to publish, e.g. v12.0.0 (empty = only build)'
         required: false
         default: ''
 
@@ -56,8 +57,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.version || github.ref_name }}
         run: |
-          if ! [[ "$TAG" =~ ^v[0-9] ]]; then
-            echo "::error::Version must look like v8 (got '$TAG')."
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version must look like v12.0.0 - vMAJOR.MINOR.PATCH (got '$TAG')."
             exit 1
           fi
           # Release notes = the "## <tag> — <date>" section of CHANGELOG.md
@@ -70,7 +71,7 @@ jobs:
           # the Pico picks between its two firmware slots by that number
           FWV="$(cat firmware/build/fw_version.txt)"
           if [ "$FWV" != "$TAG" ]; then
-            echo "::error::firmware/CMakeLists.txt says $FWV, release is $TAG. Set BC250_FW_MAJOR/MINOR first."
+            echo "::error::firmware/CMakeLists.txt says $FWV, release is $TAG. Set BC250_FW_MAJOR/MINOR/PATCH first."
             exit 1
           fi
           cp firmware/build/bc250_power.uf2 "bc250_power_${TAG}.uf2"
