@@ -128,7 +128,10 @@ static bool notable(const char* t, bool* soft) {
 }
 
 static void keep_load(void) {
-    const keep_t* f = (const keep_t*)(XIP_BASE + KEEP_OFFSET);
+    // v12 fix: read the real flash address. XIP_BASE is translated to the start of the running firmware slot (A/B),
+    // so XIP_BASE + KEEP_OFFSET pointed past the slot: a bus fault at start-up, i.e. a firmware that never starts
+    // (seen: page update v11 -> v12 went back to v11). BTstack's own flash store reads the same way.
+    const keep_t* f = (const keep_t*)(XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE + KEEP_OFFSET);
     if (f->magic == KEEP_MAGIC && f->len <= sizeof(keep.text)) {
         memcpy(&keep, f, sizeof(keep));
     } else {
@@ -282,6 +285,7 @@ static uint32_t pos;   // next byte of the ring to send
 static void help(void) {
     printf("bc250: log commands: s = status, p = open pairing window, r = restart Bluetooth now (test), c = clear log, h = help\n");
     printf("bc250: settings: wifi NETWORK|PASSWORD, wifi off, mqtt HOST[:PORT] [USER|PASSWORD], mqtt off, pin 1234, pin off, autooff MINUTES, autooff off, busy, net\n");
+    printf("bc250: also: mqtt on|off (Home Assistant), sound normal|quiet|off, beep (test), buzzer (check again), buzzer on|auto\n");
 }
 
 void log_task(void) {

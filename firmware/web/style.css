@@ -47,3 +47,5 @@ pre.log{background:var(--card);border-radius:14px;padding:12px;font:12px/1.45 ui
 .spin{width:14px;height:14px;border-radius:50%;border:2px solid var(--line);border-top-color:var(--acc);animation:sp .8s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}
 .link .mut:empty::before{content:"\00a0"}
+.card.off{opacity:.45}
+.link.off .name{color:var(--mut);font-weight:500}

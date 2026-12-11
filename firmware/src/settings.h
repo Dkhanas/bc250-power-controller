@@ -16,7 +16,20 @@ typedef struct {
     uint8_t wifi_mode;    // WIFI_MODE_* : when Wi-Fi may run
     uint16_t auto_off_min;   // v11: clean shutdown after this many minutes without use, 0 = never.
                              // Sits in what was padding before v11 (same size), so older settings load as 0.
+    // ---- v12: everything from here on is stored under a second flash tag, so the part above keeps the v8-v11
+    // layout (older firmware still reads it) and nothing saved before is lost. 0 = default for every field.
+    uint32_t magic2;
+    uint8_t ha_on;           // Home Assistant (MQTT) on. Off by default; the broker settings are kept while off.
+    uint8_t sound;           // SOUND_* : button sounds (only with a buzzer)
+    uint8_t buzzer_mode;     // BUZZER_MODE_* : use the buzzer only when found / always
+    uint8_t spare[25];       // room for later settings (keeps the stored size the same)
 } settings_t;
+
+enum { SOUND_NORMAL = 0, SOUND_QUIET = 1, SOUND_OFF = 2 };
+enum {
+    BUZZER_MODE_AUTO = 0,    // found at start-up (or by "Check again") -> used; not found -> sounds disabled
+    BUZZER_MODE_ON = 1,      // "I have one connected": used even when not found (e.g. a buzzer with a driver)
+};
 
 enum {
     WIFI_MODE_ALWAYS = 0,      // always on
@@ -30,6 +43,8 @@ extern volatile uint32_t settings_version;   // bumped on every change (net.c re
 
 void settings_load(void);   // after cyw43_arch_init() (the TLV store is ready then)
 void settings_save(void);   // store + bump settings_version (net.c picks the change up)
-// Handle one log-port line ("wifi ...", "mqtt ...", "pin ...", "autooff ...", "net"). Returns false if it isn't one.
+bool settings_ha_active(void);   // v12: Home Assistant on and a broker set
+const char* settings_sound_name(int sound);
+// Handle one log-port line ("wifi ...", "mqtt ...", "pin ...", "autooff ...", "sound ...", "buzzer ...", "net"). Returns false if it isn't one.
 // Lock held. Never prints passwords.
 bool settings_command(const char* line);

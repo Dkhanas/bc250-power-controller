@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 # Build the firmware with the pinned library versions from deps.env.
-#   bash firmware/build.sh   -> firmware/build/bc250_power.uf2     (without Home Assistant)
-#                               firmware/build/bc250_power_ha.uf2  (with Home Assistant / MQTT)
+#   bash firmware/build.sh   -> firmware/build/bc250_power.uf2   (v12: one file, Home Assistant built in)
 # Needs: git, cmake, ninja, gcc-arm-none-eabi (+ newlib). Libraries are downloaded once into firmware/.deps/.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -34,6 +33,5 @@ export PICO_SDK_PATH="$deps/pico-sdk"
 cmake -S "$here" -B "$here/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLUEPAD32_ROOT="$deps/bluepad32"
 ninja -C "$here/build"
 echo
-echo "Firmware: $here/build/bc250_power.uf2      (without Home Assistant)"
-echo "          $here/build/bc250_power_ha.uf2   (with Home Assistant)"
+echo "Firmware: $here/build/bc250_power.uf2"
 echo "          $here/build/bc250_partition_table.uf2   (fallback only: the firmware sets up its slots itself)"

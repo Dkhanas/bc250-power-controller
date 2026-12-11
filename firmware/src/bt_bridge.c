@@ -37,6 +37,8 @@ typedef struct {
     bool fetch_sent;
     uint32_t fetch_sent_at;
     uint8_t ds5_seq;
+    uint32_t combo_since;   // v12: Wi-Fi combo held since (0 = not held)
+    bool combo_done;        // fired for this hold (fires once until released)
 } bt_slot_t;
 
 static bt_slot_t bs[MAX_PADS];
@@ -447,6 +449,16 @@ static void p_on_controller_data(uni_hid_device_t* d, uni_controller_t* ctl) {
         bt_ev_input++;
     }
     bs[i].prev_buttons = now_buttons;
+    // v12: Wi-Fi combo: PS/Xbox/Home + Options/Menu/+, or (controllers without a usable Home button, e.g. Switch
+    // Pro, some generic pads) Share/View/- + Options/Menu/+. Only the start of the hold is noted here: some
+    // controllers (Xbox) send reports only when something changes, so the hold time is checked in bt_wifi_combo_task().
+    const uint8_t combo1 = MISC_BUTTON_SYSTEM | MISC_BUTTON_START, combo2 = MISC_BUTTON_SELECT | MISC_BUTTON_START;
+    if ((gp->misc_buttons & combo1) == combo1 || (gp->misc_buttons & combo2) == combo2) {
+        if (!bs[i].combo_since) bs[i].combo_since = to_ms_since_boot(get_absolute_time()) | 1u;
+    } else {
+        bs[i].combo_since = 0;
+        bs[i].combo_done = false;
+    }
     // v11: a stick or trigger moved clearly (not just noise / drift) also counts as "used"
     const int32_t ax[6] = {gp->axis_x, gp->axis_y, gp->axis_rx, gp->axis_ry, gp->brake, gp->throttle};
     for (int k = 0; k < 6; k++) {
@@ -641,6 +653,18 @@ static void kb_task(uint32_t t) {
         logi("bc250: key guard: pairing key for %s was deleted - restored it (%lu so far)\n",
              bd_addr_to_str(kb[i].addr), (unsigned long)kb_restores);
     }
+}
+
+// ---- v12: controller combo for "Wi-Fi on"
+int bt_wifi_combo_task(uint32_t now) {
+    for (int i = 0; i < MAX_PADS; i++) {
+        if (!pads[i].used || !bs[i].combo_since || bs[i].combo_done) continue;
+        if (now - bs[i].combo_since < WIFI_COMBO_MS) continue;
+        bs[i].combo_done = true;
+        logi("bc250: controller %d: Wi-Fi combo held %lu s\n", i + 1, (unsigned long)(WIFI_COMBO_MS / 1000));
+        return i;
+    }
+    return -1;
 }
 
 // ---- controller list + pairing status for the web page (v8)
@@ -1029,9 +1053,12 @@ void bt_disconnect_all(void) {
 }
 
 void bt_rumble(uint8_t slot, uint8_t strong, uint8_t weak) {
+    bt_rumble_ms(slot, strong, weak, (strong || weak) ? RUMBLE_DURATION_MS : 1);
+}
+
+void bt_rumble_ms(uint8_t slot, uint8_t strong, uint8_t weak, uint16_t ms) {   // v12: a short confirmation buzz
     if (slot >= MAX_PADS) return;
     uni_hid_device_t* d = bs[slot].dev;
     if (!d || !d->report_parser.play_dual_rumble) return;
-    uint16_t dur = (strong || weak) ? RUMBLE_DURATION_MS : 1;
-    d->report_parser.play_dual_rumble(d, 0, dur, weak, strong);
+    d->report_parser.play_dual_rumble(d, 0, ms, weak, strong);
 }

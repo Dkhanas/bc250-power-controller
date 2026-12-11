@@ -5,14 +5,13 @@
 #include <string.h>
 
 #include "bt_bridge.h"
+#include "buzzer.h"
 #include "dhcpd.h"
 #include "dnsd.h"
 #include "ota.h"
 #include "web_assets.h"
 #include "lwip/apps/mdns.h"
-#if BC250_HA
 #include "lwip/apps/mqtt.h"
-#endif
 #include "lwip/dns.h"
 #include "lwip/ip_addr.h"
 #include "lwip/tcp.h"
@@ -21,11 +20,9 @@
 #include "settings.h"
 #include "log.h"
 
-#if BC250_HA
-#define FW_VERSION BC250_FW_VERSION "-ha"   // with Home Assistant (bc250_power_ha.uf2)
-#else
+// v12: one firmware for everyone - Home Assistant is built in and switched on in Settings (was a separate
+// bc250_power_ha.uf2 with the version "vN-ha")
 #define FW_VERSION BC250_FW_VERSION
-#endif
 
 // ================================================================== Wi-Fi
 // Normal: join the saved network (station). Setup: the Pico's own hotspot "BC250-setup" with a settings page
@@ -44,6 +41,7 @@ static bool setup_scanned;         // network list taken before opening the hots
 static uint8_t ap_channel;         // channel the hotspot runs on (0 = not running)
 static void wtest_abort(const char* why);
 static uint32_t req_until;         // Wi-Fi requested until (0 = no request)
+static bool forced_off;            // v12: turned off with the controller combo (until a request / console on-off)
 static bool console_on;            // for WIFI_MODE_WHILE_OFF
 static uint32_t console_on_at;
 
@@ -59,6 +57,7 @@ const char* net_mode_name(int mode) {
 }
 
 void net_wifi_request(void) {
+    forced_off = false;
     req_until = now_ms_net() + WIFI_REQUEST_MS;
     if (!req_until) req_until = 1;
     printf("bc250: wifi: turned on for %lu min%s\n", (unsigned long)(WIFI_REQUEST_MS / 60000),
@@ -66,6 +65,7 @@ void net_wifi_request(void) {
 }
 
 void net_console_on(bool on) {
+    if (on != console_on) forced_off = false;   // v12: the mode takes over again
     if (on && !console_on) console_on_at = now_ms_net();
     console_on = on;
 }
@@ -74,6 +74,7 @@ static bool req_active(uint32_t t) { return req_until && (int32_t)(t - req_until
 
 // May Wi-Fi run right now? A request turns it on in every mode.
 static bool wifi_allowed(uint32_t t) {
+    if (forced_off) return false;   // v12
     if (req_active(t)) return true;
     switch (settings.wifi_mode) {
         case WIFI_MODE_ALWAYS: return true;
@@ -81,6 +82,15 @@ static bool wifi_allowed(uint32_t t) {
         default: return false;
     }
 }
+bool net_wifi_is_on(void) { return wifi_allowed(now_ms_net()); }
+
+void net_wifi_off_now(void) {
+    req_until = 0;
+    forced_off = true;
+    printf("bc250: wifi: turned off from the controller (back on with the combo, the case button 8 s, or when the "
+           "console switches %s)\n", console_on ? "off" : "on");
+}
+
 static char id_hex[8];   // last 3 bytes of the board id, e.g. "a1b2c3"
 
 static struct netif* sta_netif(void) { return &cyw43_state.netif[CYW43_ITF_STA]; }
@@ -553,10 +563,12 @@ static int settings_json(char* b, int n) {
     json_str(mu, sizeof(mu), settings.mqtt_user);
     return snprintf(b, (size_t)n,
                     "{\"setup\":%s,\"ssid\":%s,\"mqtt_host\":%s,\"mqtt_port\":%u,\"mqtt_user\":%s,\"mqtt_pass\":%s,\"pin\":%s,"
-                    "\"wifi_mode\":%u,\"auto_off\":%u,\"ha\":%s}",
+                    "\"wifi_mode\":%u,\"auto_off\":%u,\"ha_on\":%s,"
+                    "\"sound\":%u,\"buzzer\":{\"mode\":%u,\"found\":%s,\"usable\":%s,\"pin\":%d}}",
                     ap_on ? "true" : "false", ss, mh, settings.mqtt_port, mu, settings.mqtt_pass[0] ? "true" : "false",
                     settings.pin[0] ? "true" : "false", settings.wifi_mode, settings.auto_off_min,
-                    BC250_HA ? "true" : "false");
+                    settings.ha_on ? "true" : "false", settings.sound, settings.buzzer_mode,
+                    buzzer_found() ? "true" : "false", buzzer_usable() ? "true" : "false", BUZZER_PIN);
 }
 
 // Copy the url-decoded value of `key` from a x-www-form-urlencoded body. Returns false if the key is absent.
@@ -615,6 +627,10 @@ static void settings_apply(const char* body, char* msg, int mn) {
         if (form_get(body, "mqtt_pass", v, sizeof(v)) && v[0])
             snprintf(settings.mqtt_pass, sizeof(settings.mqtt_pass), "%s", v);
     }
+    if (form_get(body, "ha_on", v, sizeof(v)) && (v[0] == '0' || v[0] == '1') && !v[1]) settings.ha_on = (uint8_t)(v[0] - '0');
+    if (form_get(body, "sound", v, sizeof(v)) && v[0] >= '0' && v[0] <= '2' && !v[1]) settings.sound = (uint8_t)(v[0] - '0');
+    if (form_get(body, "buzzer_mode", v, sizeof(v)) && (v[0] == '0' || v[0] == '1') && !v[1])
+        settings.buzzer_mode = (uint8_t)(v[0] - '0');
     if (form_get(body, "wifi_mode", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1]) settings.wifi_mode = (uint8_t)(v[0] - '0');
     if (form_get(body, "auto_off", v, sizeof(v)) && v[0]) {   // v11: minutes, 0 = never
         char* e;
@@ -811,7 +827,7 @@ static int diag_json(char* b, int n) {
     }
     char ss[80];
     json_str(ss, sizeof(ss), settings.ssid);
-    bool mq_set = BC250_HA && settings.mqtt_host[0];
+    bool mq_set = settings_ha_active();
     bool mq_ok = mq_set && mqtt_up();
     // warnings for the menu dot: things that need attention, not normal states
     char warn[300] = "";
@@ -826,13 +842,15 @@ static int diag_json(char* b, int n) {
     return snprintf(b, (size_t)n,
                     "{\"uptime\":%lu,\"state\":\"%s\",\"version\":\"%s\",\"restarts\":%lu,"
                     "\"wifi\":{\"mode\":%u,\"ssid\":%s,\"up\":%s,\"ip\":\"%s\",\"rssi\":%ld,\"setup\":%s},"
-                    "\"mqtt\":{\"ha\":%s,\"set\":%s,\"connected\":%s},"
+                    "\"mqtt\":{\"on\":%s,\"set\":%s,\"connected\":%s},"
+                    "\"buzzer\":{\"found\":%s,\"usable\":%s,\"sound\":%u},"
                     "\"bt\":{\"on\":%s,\"ready\":%s,\"last_ok\":%lu,\"conn_try\":%lu,\"conn_fail\":%lu,"
                     "\"repairs\":%lu,\"repairs_ok\":%lu,\"keys_restored\":%lu,\"gave_up\":%s},"
                     "\"warn\":[%s]}",
                     (unsigned long)s.uptime_s, s.state, FW_VERSION, (unsigned long)s.restarts, settings.wifi_mode, ss,
                     w == W_UP ? "true" : "false", ip, (long)rssi, ap_on ? "true" : "false",
-                    BC250_HA ? "true" : "false", mq_set ? "true" : "false", mq_ok ? "true" : "false",
+                    settings.ha_on ? "true" : "false", mq_set ? "true" : "false", mq_ok ? "true" : "false",
+                    buzzer_found() ? "true" : "false", buzzer_usable() ? "true" : "false", settings.sound,
                     s.bt_on ? "true" : "false", h.ready ? "true" : "false", (unsigned long)h.last_ok_s,
                     (unsigned long)h.conn_try, (unsigned long)h.conn_fail, (unsigned long)h.repairs,
                     (unsigned long)h.repairs_ok, (unsigned long)h.keys_restored,
@@ -998,6 +1016,23 @@ static void h_handle(hconn_t* c) {
         } else {
             printf("bc250: web: going back refused - %s\n", m);
         }
+        return;
+    }
+    if (strcmp(path, "/api/beep") == 0) {   // v12: Settings -> Sounds -> Test (with the chosen, maybe unsaved, volume)
+        char v[4];
+        int snd = settings.sound;
+        if (form_get(body, "sound", v, sizeof(v)) && v[0] >= '0' && v[0] <= '2' && !v[1]) snd = v[0] - '0';
+        bool ok = buzzer_usable() && snd != SOUND_OFF;
+        if (ok) buzzer_play_at(SND_TEST, snd);
+        h_send(c, ok ? 200 : 409, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 11 : 12);
+        return;
+    }
+    if (strcmp(path, "/api/buzzer_check") == 0) {   // v12: look for the buzzer again (after connecting one)
+        bool f = buzzer_detect();
+        if (f) buzzer_play(SND_TEST);
+        h_send(c, 200, "application/json", resp,
+               snprintf(resp, sizeof(resp), "{\"ok\":true,\"found\":%s,\"usable\":%s}", f ? "true" : "false",
+                        buzzer_usable() ? "true" : "false"));
         return;
     }
     struct {
@@ -1216,8 +1251,7 @@ static void http_start(void) {
 }
 
 // ================================================================== MQTT + Home Assistant discovery
-// Only in the Home Assistant variant (bc250_power_ha.uf2, BC250_HA=1).
-#if BC250_HA
+// v12: always built in; runs only when switched on in Settings (settings.ha_on) and a broker is set.
 static mqtt_client_t* mq;
 static bool mq_want, mq_busy_dns, mq_pub_busy;
 static uint32_t mq_retry_at, mq_state_at;
@@ -1503,6 +1537,7 @@ static void mqtt_on_wifi(bool up) {
 
 static void mqtt_task(uint32_t t) {
     static uint32_t seen = 0xFFFFFFFFu;
+    if (!mq && !settings_ha_active()) return;   // v12: Home Assistant off - no MQTT client at all
     if (!mq) {
         mq = mqtt_client_new();
         if (!mq) return;
@@ -1510,11 +1545,18 @@ static void mqtt_task(uint32_t t) {
     }
     if (settings_version != seen) {   // broker changed: reconnect with the new settings
         seen = settings_version;
-        if (mqtt_client_is_connected(mq)) mqtt_disconnect(mq);
+        if (mqtt_client_is_connected(mq)) {
+            // v12: switched off (or broker changed): tell Home Assistant first, so the device shows "unavailable"
+            char tp[40];
+            snprintf(tp, sizeof(tp), "%s/availability", base);
+            mqtt_publish(mq, tp, "offline", 7, 1, 1, NULL, NULL);
+            mqtt_disconnect(mq);
+            if (!settings_ha_active()) printf("bc250: home assistant: turned off\n");
+        }
         mq_retry_at = t;
         mq_step = -1;
     }
-    if (!mq_want || !settings.mqtt_host[0]) {
+    if (!mq_want || !settings_ha_active()) {
         if (mqtt_client_is_connected(mq)) mqtt_disconnect(mq);
         return;
     }
@@ -1546,33 +1588,15 @@ static void mqtt_task(uint32_t t) {
     }
 }
 
-#else   // !BC250_HA: no Home Assistant in this firmware
-static bool mqtt_up(void) { return false; }
-static void mqtt_test_task(uint32_t t) { (void)t; }
-static bool mqtt_test_start(const char* body, char* err, int en) {
-    (void)body;
-    return snprintf(err, (size_t)en, "This firmware has no Home Assistant support"), false;
-}
-static int mqtt_test_json(char* b, int n) {
-    return snprintf(b, (size_t)n, "{\"ok\":false,\"state\":\"idle\",\"msg\":\"\"}");
-}
-static void mqtt_on_wifi(bool up) { (void)up; }
-static void mqtt_task(uint32_t t) {
-    (void)t;
-    change_pending = false;
-}
-#endif
 
 // ================================================================== API
 void net_init(void) {
     pico_unique_board_id_t id;
     pico_get_unique_board_id(&id);
     snprintf(id_hex, sizeof(id_hex), "%02x%02x%02x", id.id[5], id.id[6], id.id[7]);
-#if BC250_HA
     snprintf(base, sizeof(base), "bc250/%s", id_hex);
     snprintf(cid, sizeof(cid), "bc250_%s", id_hex);
     mq_step = -1;
-#endif
 }
 
 void net_task(uint32_t t) {
@@ -1598,13 +1622,10 @@ void net_print_status(void) {
         cyw43_wifi_get_rssi(&cyw43_state, &rssi);
         printf(", address %s, signal %ld dBm, web http://bc250.local", ip4addr_ntoa(netif_ip4_addr(sta_netif())), (long)rssi);
     }
-#if BC250_HA
-    printf("\nbc250: net: mqtt %s", !settings.mqtt_host[0] ? "off (log port: mqtt HOST[:PORT] [USER|PASSWORD])"
-                                    : (mq && mqtt_client_is_connected(mq)) ? "connected"
-                                                                           : "not connected");
+    printf("\nbc250: net: home assistant %s", !settings.mqtt_host[0] ? "off - no broker set (log port: mqtt HOST[:PORT] [USER|PASSWORD])"
+                                         : !settings.ha_on ? "off (mqtt on = turn on)"
+                                         : (mq && mqtt_client_is_connected(mq)) ? "connected"
+                                                                                : "not connected");
     if (settings.mqtt_host[0]) printf(" (%s:%u, topics %s/...)", settings.mqtt_host, settings.mqtt_port, base);
-#else
-    printf("\nbc250: net: no Home Assistant in this firmware (bc250_power_ha.uf2 has it)");
-#endif
     printf(", web pin %s\n", settings.pin[0] ? "set" : "off");
 }

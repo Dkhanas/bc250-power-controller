@@ -10,11 +10,18 @@
 <main>
   <a class="back" href="/settings">&lsaquo; Settings</a>
   <h1>Home Assistant</h1>
-  <div id="noha" class="card mut" style="display:none">This firmware has no Home Assistant support. Install
-    <b>bc250_power_vX_ha.uf2</b> (Settings → Firmware) to get it.</div>
+  <div class="card">
+    <label for="haon" style="margin-top:0">Home Assistant (MQTT) <span id="onmsg" class="mut"></span></label>
+    <select id="haon" onchange="toggle()">
+      <option value="0">Off</option>
+      <option value="1">On</option>
+    </select>
+    <div class="mut" style="margin-top:8px" id="offtext">Off: the Pico doesn't talk to Home Assistant at all. Broker
+      settings you saved are kept for when you switch it on again.</div>
+  </div>
   <div id="form" style="display:none">
     <div class="card">
-      <label for="mh" style="margin-top:0">Broker address (empty = off)</label><input id="mh" autocomplete="off" autocapitalize="none">
+      <label for="mh" style="margin-top:0">Broker address</label><input id="mh" autocomplete="off" autocapitalize="none">
       <label for="mp">Port</label><input id="mp" type="number" min="1" max="65535">
       <label for="mu">User</label><input id="mu" autocomplete="off" autocapitalize="none">
       <label for="mw">Password</label>
@@ -33,11 +40,14 @@
 </main>
 <script src="/app.js"></script>
 <script>
+let savedHost = '';
+function showForm() { $('form').style.display = $('haon').value === '1' ? '' : 'none'; }
 async function load() {
   const cur = await loadSettings('msg');
   if (!cur) return;
-  if (!cur.ha) { $('noha').style.display = ''; return; }
-  $('form').style.display = '';
+  savedHost = cur.mqtt_host;
+  $('haon').value = cur.ha_on ? '1' : '0';
+  showForm();
   $('mh').value = cur.mqtt_host; $('mp').value = cur.mqtt_port; $('mu').value = cur.mqtt_user;
   $('mw').placeholder = cur.mqtt_pass ? 'unchanged' : '';
 }
@@ -66,9 +76,22 @@ async function test() {   // tries the typed settings without saving them
   $('testmsg').className = j.state === 'ok' ? 'ok' : 'bad';
   $('testmsg').textContent = j.msg || ('Test failed' + (r ? ' (' + r.status + ')' : ''));
 }
+async function toggle() {   // v12: on / off, keeping the broker settings
+  showForm();
+  if ($('haon').value === '1' && !savedHost) {   // nothing to connect to yet: fill in the form, then Save
+    $('onmsg').className = 'mut'; $('onmsg').textContent = '';
+    $('msg').className = 'mut'; $('msg').textContent = 'Type the broker address, then tap Save.';
+    $('mh').focus();
+    return;
+  }
+  saveNow({ ha_on: $('haon').value }, 'onmsg');
+}
 async function save() {
   const f = form();
-  if (await saveSettings(f, 'save', 'msg')) { $('mw').value = ''; if (f.mqtt_pass) $('mw').placeholder = 'unchanged'; markClean(); }
+  if (!f.mqtt_host) { $('msg').className = 'bad'; $('msg').textContent = 'Type the broker address first.'; return; }
+  f.ha_on = '1';
+  if (await saveSettings(f, 'save', 'msg')) {
+    savedHost = f.mqtt_host; $('mw').value = ''; if (f.mqtt_pass) $('mw').placeholder = 'unchanged'; markClean(); }
 }
 trackDirty(['mh', 'mp', 'mu', 'mw']);
 load();

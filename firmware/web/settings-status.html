@@ -15,6 +15,7 @@
   <div class="card"><h2>Bluetooth</h2><div id="bt"></div></div>
   <div class="card"><h2>Wi-Fi</h2><div id="wifi"></div></div>
   <div class="card" id="hacard" style="display:none"><h2>Home Assistant</h2><div id="ha"></div></div>
+  <div class="card"><h2>Sounds</h2><div id="bz"></div></div>
   <div class="mut" id="msg">Updates every 5 s. Details: <a href="/settings/log">Log</a>.</div>
 </main>
 <script src="/app.js"></script>
@@ -41,10 +42,11 @@ async function load() {
   const w = d.wifi;
   rows('wifi', [['Mode', WIFI_MODES[w.mode] || ''], ['Network', w.setup ? 'setup hotspot (BC250-setup)' : (w.ssid || 'none saved')]]
     .concat(w.up ? [['Address', w.ip], ['Signal', bars(w.rssi) + ' ' + signalWord(w.rssi) + ' (' + w.rssi + ' dBm)']] : []));
-  if (d.mqtt.ha) {
-    $('hacard').style.display = '';
-    rows('ha', [['Broker', d.mqtt.set ? (d.mqtt.connected ? 'connected' : 'not connected') : 'off']]);
-  }
+  $('hacard').style.display = '';
+  rows('ha', [['Home Assistant', !d.mqtt.on ? 'off' : !d.mqtt.set ? 'on, no broker set' : d.mqtt.connected ? 'connected' : 'not connected']]);
+  const z = d.buzzer || {};
+  rows('bz', [['Buzzer', z.found ? 'found' : z.usable ? 'not found, used anyway' : 'not connected'],
+              ['Sounds', !z.usable ? '-' : ['normal', 'quiet', 'off'][z.sound] || '']]);
 }
 load();
 setInterval(load, 5000);

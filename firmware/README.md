@@ -9,10 +9,10 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v11.uf2` – normal firmware (phone page, no Home Assistant).
-   - `bc250_power_v11_ha.uf2` – the same plus **Home Assistant** (MQTT). Only if you run Home Assistant.
-
-   You can switch between the two at any time; settings and paired controllers stay.
+   - `bc250_power_v12.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+     (off until you switch it on in Settings) and the optional buzzer is found by itself.
+     Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
+     controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
 4. **First time with v9:** leave it plugged in for **10 seconds**. The firmware sets up the two firmware slots that
    page updates need (copies itself, then restarts once). Unplugging during the last ~0.05 s of that means: copy
    the file again. The log shows `firmware slots set up`.
@@ -22,7 +22,7 @@ Fallback, if the automatic set-up ever fails (log: `staying without slots`): cop
 `firmware/build/` first, wait for the drive to come back, then the firmware file.
 
 **From the page** (v9 or newer already installed with the layout above): console off, open **Settings → Firmware**,
-choose the new `bc250_power_vX.uf2` (or `…_ha.uf2`), tap **Update firmware**. Details in the v9 section below.
+choose the new `bc250_power_vX.uf2`, tap **Update firmware**. Details in the v9 section below.
 
 ## What it does
 | Input | State | Result |
@@ -32,6 +32,7 @@ choose the new `bc250_power_vX.uf2` (or `…_ha.uf2`), tap **Update firmware**. 
 | Button short press | stopping | Power key sent again |
 | Button **double click** | any | **Pairing window** for 60 s: a new controller can pair (LED double-blinks) (v9; before: hold 2 s) |
 | Button held 8 s, released (LED stays lit) | off | **Wi-Fi on** for 30 min after the last use of the page (v8) |
+| Controller: **PS + Options** or **Share + Options** held 3 s | any | **Wi-Fi on** for 30 min (long rumble), or **off** if it's on (short rumble) (v12) |
 | Pico gets power (5 V standby on), or new firmware installed | off | **Wi-Fi on** for 30 min, as after the 8 s hold (v9; power-on: not in the "Never" mode) |
 | Button held 5 s | any (PSU on) | PSU off immediately (LED goes dark after 4.5 s of holding) |
 | TPM pin 9 low ≥ 5 s | running/stopping | PSU off, Bluetooth controllers disconnected |
@@ -117,15 +118,16 @@ The library versions are pinned in `deps.env` (Pico SDK, Bluepad32, BTstack), so
 firmware. On Linux / WSL:
 ```
 sudo apt install git cmake ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
-bash firmware/build.sh        # -> firmware/build/bc250_power.uf2 and bc250_power_ha.uf2 (downloads the libraries once into firmware/.deps/)
+bash firmware/build.sh        # -> firmware/build/bc250_power.uf2 (downloads the libraries once into firmware/.deps/)
 ```
 **GitHub builds it too:** every push builds the firmware (Actions tab → the run → *Artifacts*). Pushing a version tag
-publishes a **Release** with both `.uf2` files (`bc250_power_v9.uf2`, `bc250_power_v9_ha.uf2`): on GitHub **Actions → Firmware → Run workflow**, type `v9`, Run (or `git tag v9 && git push origin v9`).
+publishes a **Release** with the `.uf2` file (`bc250_power_v12.uf2`; up to v11 also `…_ha.uf2`): on GitHub **Actions → Firmware → Run workflow**, type `v9`, Run (or `git tag v9 && git push origin v9`).
 The Release text is that version's section in [`../CHANGELOG.md`](../CHANGELOG.md) (`## v9 — <date>`); write it before
 tagging, otherwise the release step stops with an error.
 
 ## Files
 - `src/main.c` – power state machine, button, TPM, LED, USB power key
+- `src/buzzer.c` – optional buzzer: finding it, tone sequencer, the sounds (v12)
 - `src/bt_bridge.c` – Bluepad32 platform: pairing, wake events, Xbox 360 conversion, raw passthrough for DualSense/DS4/Switch Pro
 - `src/usb_device.c` – USB identities (idle / Xbox 360 / DS4 / DualSense / Switch Pro), descriptors built per group, feature reports, re-plugging
 - `src/pads.c` – per-controller slots shared between the Bluetooth and USB sides
@@ -272,14 +274,15 @@ the page. From v9 the same happens by itself when the Pico gets power (PSU plugg
   ("✓ DualSense paired"). **Forget** removes a controller, which then needs pairing again.
 - Bottom: **Settings** (Wi-Fi network from a list, PIN, Home Assistant) and **Force off** (asks first).
   From v11 Settings is a short menu showing each current value, with one page per section: Wi-Fi, Turn off when not
-  used, PIN, Home Assistant (HA firmware only), Firmware (`/settings/wifi`, `/settings/power`, `/settings/pin`,
+  used, PIN, Sounds (v12), Home Assistant, Firmware (`/settings/wifi`, `/settings/power`, `/settings/pin`,
   `/settings/ha`, `/settings/firmware`). Each page has its own Save and only sends its own fields.
 - **PIN** (optional, in Settings): then the buttons and settings ask for it once per phone. Without it, anyone on
   your Wi-Fi can use the buttons.
 - If `bc250.local` doesn't open (some Android phones), use the address shown in your router's device list ("bc250").
 
-### Home Assistant (optional, `bc250_power_v11_ha.uf2` only)
-Needs the Home Assistant firmware file; the normal one has no MQTT code and no Home Assistant section in Settings.
+### Home Assistant (optional)
+From v12 built into the one firmware file and **off by default**: Settings → Home Assistant → **On**, then the broker.
+(Up to v11 it needed the separate `bc250_power_vX_ha.uf2`.)
 Home Assistant itself can run on a Raspberry Pi 5 (Home Assistant OS); add the **Mosquitto broker** add-on and the
 **MQTT** integration. For Apple Home, add Home Assistant's **HomeKit Bridge** integration and include the BC-250's
 power switch.
@@ -298,8 +301,8 @@ they count as 100 / 70 / 40 / 10 %). Critical triggers the low-battery warning t
 
 ### Also possible from the BC-250 (log port, no controller connected)
 `echo 'wifi NETWORK|PASSWORD' | sudo tee /dev/ttyACM0`, `wifi on` (turn on now, 30 min),
-`wifi request` / `wifi whileoff` / `wifi always` / `wifi off` (the mode), `wifi setup` (forget the network, start `BC250-setup`), `mqtt HOST[:PORT] [USER|PASSWORD]`, `mqtt off`,
-`pin 1234`, `pin off`, `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
+`wifi request` / `wifi whileoff` / `wifi always` / `wifi off` (the mode), `wifi setup` (forget the network, start `BC250-setup`), `mqtt HOST[:PORT] [USER|PASSWORD]`, `mqtt on` / `mqtt off` (v12: off keeps the broker),
+`sound normal|quiet|off`, `beep`, `buzzer` / `buzzer on` / `buzzer auto` (v12), `pin 1234`, `pin off`, `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
 
 ### Notes
 - **Wi-Fi and Bluetooth share one radio chip.** If controllers lag with "Always", use "Only while the console is off".
@@ -523,3 +526,96 @@ reason, PSU on/off, updates, "going back", auto-off shutdowns - are now also sav
 - A self-restart writes the kept lines first, so its reason survives. A power cut can lose the last minute.
 - Times are seconds since that start of the Pico ("power controller starting" marks each start).
 - API: `GET /api/log_kept` (PIN, plain text), `POST /api/log_kept/clear` (PIN).
+
+## v12 changes (11 Dec 2026) - buzzer, one firmware file, Wi-Fi on/off from the controller
+**Not tested on real hardware yet.**
+
+### One firmware file (Home Assistant built in, off by default)
+Up to v11 Home Assistant needed its own file (`bc250_power_vX_ha.uf2`). Now there is only `bc250_power_v12.uf2`, with
+the MQTT code always in it (+18 KB, plenty of room in the 2 MB slot).
+- Settings → **Home Assistant**: **Off** (default) / **On**. Off = no MQTT client at all; the broker address, user and
+  password are kept for when you switch it on again. Switching off tells Home Assistant first (`availability` →
+  `offline`), so the device shows "unavailable" instead of its last state.
+- **Coming from v8-v11:** a broker that was saved (i.e. you ran `…_ha.uf2`) means Home Assistant stays **on**;
+  otherwise it starts off.
+- The version is now just `v12` (no `-ha`). The firmware page no longer asks when switching between the two files.
+- Log port: `mqtt on`, `mqtt off` (keeps the broker), `mqtt HOST[:PORT] [USER|PASSWORD]` (saves it and switches on).
+- API: `/api/settings` has `ha_on` (also accepted in POST, `0`/`1`); `/api/diag` → `mqtt: {on, set, connected}`
+  (was `ha` = "this firmware has it").
+
+### Buzzer (optional)
+For the passive piezo from the plan (**KY-006**): **S → GP18** (pin 24), **− → GND** (pin 23 or 38), middle pin empty.
+Driven straight from the pin's PWM (a piezo takes almost no current). Without a buzzer everything works as before.
+
+**Found by itself:** at every start the Pico pulls GP18 low, lets go with only the internal pull-up and times how long
+the pin takes to read high. A bare pin is high within ~1 µs; a piezo (a small capacitor, a few nF) takes 0.1–5 ms; a
+buzzer behind an NPN transistor (PCB v13 option B) never gets there. Still low after 40 µs (`BUZZER_DETECT_US`) =
+found. Three tries, the middle one counts. Log: `buzzer: found on GP18 (the pin took 830 us to read high)` or
+`buzzer: none found on GP18 - sounds disabled`.
+- **Settings → Sounds** shows "Found on GP18 ✓" or how to connect one, with **Check again** (no restart needed after
+  plugging it in) and **"I have one connected: always use it"** for a buzzer the check can't see (e.g. a module that
+  sounds on LOW behind a PNP transistor; then also set `BUZZER_ACTIVE_LOW 1`).
+- **Without a buzzer** the menu item is greyed out with "No buzzer connected" (it still opens, to explain and to check
+  again), and the volume and Test controls on the page are greyed out and disabled.
+
+**Volume:** Normal (default) / Quiet / Off, and **Test**. Quiet = shorter pulses at the same pitch
+(`BUZZER_DUTY_QUIET` 6 % instead of 50 %). Tones stay at 1.2–3.8 kHz, where a piezo is loud.
+
+| Event | Sound |
+|---|---|
+| Click → power on | short rising chirp |
+| Click → shutdown key sent (also a second click while shutting down) | short falling chirp |
+| Click ignored (still booting, or USB not connected so the key can't be sent) | one low short buzz |
+| Pairing window opens (double click, page, Home Assistant or log port) | two short beeps |
+| Controller paired | three-note "ok" |
+| Pairing window closed, nothing paired | one low beep |
+| Holding past 4.5 s with the console on (force-off warning) | tick every 0.25 s until 5 s |
+| Hold 5 s → force off | long low tone |
+| Hold 8 s → Wi-Fi on (console off), or controller combo → Wi-Fi on | two high beeps |
+| Controller combo → Wi-Fi off | high, then low beep |
+| "Turn off when not used": 1 minute left | three beeps (with the controller rumble) |
+
+### Wi-Fi on / off from the controller
+Hold one of these on a connected controller for **3 s** (`WIFI_COMBO_MS`):
+
+| Controller | Combo A | Combo B (no Home button needed) |
+|---|---|---|
+| DualSense / DualShock 4 | PS + Options | Create/Share + Options |
+| Xbox | Xbox + Menu | View + Menu |
+| Switch Pro | Home + Plus | Minus + Plus |
+| 8BitDo / generic | Home + Start | Select + Start |
+
+- **Wi-Fi off → on** for 30 min after the last use of the page, exactly like holding the case button 8 s, but from
+  the couch and **also while the console is on**. Long rumble (500 ms) + two high beeps. Then open http://bc250.local.
+- **Wi-Fi on → off** right away (also when it's on because of the mode, e.g. "Always", or "Only while the console is
+  off" with the console off). Short rumble (150 ms) + high-low beep. It stays off until you turn it on again (combo,
+  case button 8 s) or the console switches on/off - then the mode decides again.
+- Works in every Wi-Fi mode, "Never" included. Each hold acts once; release and hold again to toggle back.
+- Combo B works on any controller with Select/Start-type buttons, so controllers without a usable Home button
+  (generic pads; Switch Pro, where Bluepad32 may report Home only as a short tap) are covered.
+- The Pico can't hide the buttons from the BC-250: PS opens the Steam menu as usual while you hold; in a game,
+  Select + Start may do something too (use combo A there).
+- With the console off, pressing PS also switches it on (as always) - use combo B or the case button 8 s if you only
+  want Wi-Fi.
+- Log: `controller 1: Wi-Fi combo held 3 s`, then `wifi: turned on for 30 min` or `wifi: turned off from the controller`.
+
+Power-on from a controller, the page or Home Assistant makes no sound (only things you did at the case, plus pairing
+and the auto-off warning).
+- Log port: `sound normal|quiet|off`, `beep` (test), `buzzer` (check again + status), `buzzer on` (always use it),
+  `buzzer auto` (only when found).
+- API: `/api/settings` has `sound` (0 normal, 1 quiet, 2 off) and `buzzer: {mode, found, usable, pin}`; POST accepts
+  `sound` and `buzzer_mode` (0 only when found, 1 always). `POST /api/beep` (PIN; optional `sound` = volume to test
+  before saving), `POST /api/buzzer_check` (PIN; checks again, answers `found`). `/api/diag` → `buzzer: {found, usable, sound}`.
+- Settings storage: the v12 settings (Home Assistant on/off, volume, buzzer mode + spare bytes) are saved under a
+  second flash tag, so the v8-v11 record stays as it was and an older firmware still reads it.
+- Settings: `BUZZER_PIN`, `BUZZER_ACTIVE_LOW`, `BUZZER_DUTY_NORMAL`, `BUZZER_DUTY_QUIET`, `BUZZER_DETECT_US`,
+  `BUZZER_DETECT_MAX_US` in `src/config.h`.
+
+### Fix: v11 never started from a firmware slot
+Seen on the real Pico: page update to v12 → progress reached "Check", then the Pico was back on the old v11 with "the
+previous firmware never started properly". Cause (from v11's kept log): `keep_load()` read the flash sector at
+`XIP_BASE + KEEP_OFFSET`. On the RP2350 the bootrom maps `XIP_BASE` to the start of the running slot (address
+translation, window = slot size), so that address lies past the slot → bus fault at start-up, before anything else
+ran; the trial watchdog then sent the Pico back to the other slot. It now reads `XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE +
+KEEP_OFFSET` (the real flash address), as BTstack's flash store does. Every release v11 build has this bug (only an
+earlier v11 test build without the kept log runs); the old slot-A firmware stays usable, so nothing is bricked.

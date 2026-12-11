@@ -41,13 +41,22 @@
 const NAMES = { OFF: 'Off', STARTING: 'Starting…', RUNNING: 'On', STOPPING: 'Shutting down…' };
 let pairSeq = null;     // pairing-window result we're waiting for (after our own Pair button)
 let counting = false;   // the countdown is on screen
+// v12: after Power on / Shut down / Force off, the power buttons stay disabled until the Pico reports the new state
+// (or 8 s pass), so a status answer that was already on its way can't make them clickable again.
+let pending = null;     // { want: [states], text, until }
+function lockPower(text, want) {
+  pending = { want: want, text: text, until: Date.now() + 8000 };
+  $('on').disabled = $('off').disabled = true;
+  $('state').textContent = text;
+}
 
 async function update() {
   let s;
-  try { s = await (await fetch('/api/status')).json(); }
+  try { s = await (await fetch('/api/status', { cache: 'no-store' })).json(); }
   catch (e) { $('state').textContent = 'Not reachable'; return; }
 
-  $('state').textContent = NAMES[s.state] || s.state;
+  if (pending && (pending.want.includes(s.state) || Date.now() > pending.until)) pending = null;
+  $('state').textContent = pending ? pending.text : (NAMES[s.state] || s.state);
   let sum = s.controllers + ' controller' + (s.controllers === 1 ? '' : 's') + ' connected';
   if (s.battery !== null) sum += ' · battery ' + s.battery + ' %';
   const ao = s.auto_off || {};   // v11: turn off when not used
@@ -58,8 +67,8 @@ async function update() {
   $('wifinote').textContent = w.off_in >= 0
     ? 'Wi-Fi switches off in ' + Math.max(1, Math.round(w.off_in / 60)) + ' min unless you use this page.'
     : (w.mode === 1 ? 'Wi-Fi switches off while the console is on.' : '');
-  $('on').disabled = s.state !== 'OFF';
-  $('off').disabled = s.state !== 'RUNNING';
+  $('on').disabled = !!pending || s.state !== 'OFF';
+  $('off').disabled = !!pending || s.state !== 'RUNNING';
 
   // controller list
   const c = s.ctrls || [];
@@ -96,10 +105,13 @@ function batText(x) {   // v11: Xbox reports a level (full / medium / low / crit
   return t;
 }
 
+const LOCK = { on: ['Starting…', ['STARTING', 'RUNNING']], shutdown: ['Shutting down…', ['STOPPING', 'OFF']], off: ['Off', ['OFF']] };
 async function act(a) {
   $('msg').textContent = '';
+  if (LOCK[a]) lockPower(LOCK[a][0], LOCK[a][1]);   // at once, before the Pico answers
   const r = await post('/api/' + a);
-  $('msg').textContent = r.ok ? '' : 'Failed (' + r.status + ')';
+  if (!r || !r.ok) pending = null;
+  $('msg').textContent = r && r.ok ? '' : 'Failed' + (r ? ' (' + r.status + ')' : '');
   update();
 }
 async function pairNow() {

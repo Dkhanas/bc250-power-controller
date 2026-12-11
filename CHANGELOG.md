@@ -13,6 +13,36 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
   `install.sh` next to it and no longer saves a copy to `~/bc250-backup` (removes the old one). Run it from a clone
   of this repo on the BC-250.
 
+## v12 — 2026-12-11
+**New: optional buzzer, and one firmware file for everyone.** Not tested on real hardware yet. Update from the page
+(console off) or over USB with `bc250_power_v12.uf2`. Settings and paired controllers stay.
+
+New
+- **Buzzer** (passive piezo, e.g. KY-006: S → GP18 / pin 24, − → GND): short sounds for the case button (power on,
+  shutdown, click ignored, force-off ticks and force off, Wi-Fi on), pairing (window open, paired, timed out) and the
+  auto-off warning. Settings → **Sounds**: Normal / Quiet / Off, Test.
+- The Pico **finds the buzzer by itself** at start-up (and on **Check again**). Without one, the Sounds menu item is
+  greyed out ("No buzzer connected") and its controls are disabled; "I have one connected: always use it" covers a
+  buzzer the check can't see.
+- **One firmware file:** Home Assistant is built in and switched **On / Off** in Settings → Home Assistant (off by
+  default; the broker settings are kept while off). If you ran `…_ha.uf2` with a broker set, it stays on.
+- **Wi-Fi on / off from the controller:** hold **PS + Options** or **Share + Options** (Xbox: Xbox/View + Menu,
+  Switch / generic: Home/Minus + Plus) for 3 s. Off → on for 30 min, also while playing, so the page is reachable
+  without going to the case; on → off. Long rumble = on, short = off.
+- Log port: `sound normal|quiet|off`, `beep`, `buzzer`, `buzzer on|auto`, `mqtt on`; `mqtt off` now keeps the broker.
+
+Changed
+- No more `bc250_power_vX_ha.uf2`; the version no longer ends in `-ha`.
+
+Fixed
+- **v11 never started from a firmware slot** (page update from an earlier v11 build went straight back, "the previous
+  firmware never started properly"): the kept-log feature read its flash sector through the slot-translated address
+  range and crashed at start-up. It now reads the real flash address. The released `bc250_power_v11.uf2` has this bug:
+  don't install it, go to v12.
+- The firmware page no longer calls a v12+ firmware in the other slot "-ha".
+- Main page: after **Power on** (or Shut down / Force off) the buttons stayed clickable for a moment; they are now
+  disabled at once and stay so until the Pico reports the new state (at most 8 s).
+
 ## v11 — 2026-12-09
 **New: turn the console off when it isn't used.** Not tested on real hardware yet. Update from the page (console off)
 or over USB with `bc250_power_v11.uf2` (or `_ha`). Settings and paired controllers stay.

@@ -8,6 +8,17 @@
 #define PIN_BUTTON      17   // GP17 (pin 22) <- button C, internal pull-up, pressed = low
 #define PIN_TPM         2    // GP2  (pin 4)  <- R3 <- TPM pin 9, internal pull-down, high = BC-250 running
 
+// ---------------------------------------------------------------- buzzer (v12, optional)
+// Passive piezo (e.g. KY-006 module: S -> GP18, - -> GND). Found by itself at start-up; Settings -> Sounds.
+#define BUZZER_PIN          18   // GP18 (pin 24); PWM slice 1A (the LED on GP16 is slice 0A)
+#define BUZZER_ACTIVE_LOW   0    // 1 = a module that sounds on LOW (PNP driver; the check can't see those: "use it anyway")
+#define BUZZER_DUTY_NORMAL  50   // % of each tone period the pin is on: 50 = loudest
+#define BUZZER_DUTY_QUIET   6    // quieter: shorter pulses
+// Check: pin pulled low, then released with the internal pull-up. Still low after BUZZER_DETECT_US = a piezo (a few
+// nF) or a driver transistor is connected. A bare pin reads high within ~1 us. Waits at most BUZZER_DETECT_MAX_US.
+#define BUZZER_DETECT_US    40
+#define BUZZER_DETECT_MAX_US 10000
+
 // ---------------------------------------------------------------- button
 #define BUTTON_DEBOUNCE_MS      30
 #define BUTTON_LONG_PRESS_MS    5000    // hold this long = force PSU off
@@ -137,6 +148,10 @@
 // (LED stays lit = release now). Wi-Fi then stays on until the page hasn't been used for WIFI_REQUEST_MS.
 // The same request turns Wi-Fi on temporarily in every other mode too.
 #define WIFI_HOLD_MS            8000
+// v12: the same from the couch - hold PS + Options (Xbox: Xbox + Menu) or Share + Options (Xbox: View + Menu,
+// Switch Pro / generic: - and +) on a connected controller this long. On -> Wi-Fi on; on already -> off.
+// Works in every mode and with the console on; the controller rumbles to confirm (long = on, short = off).
+#define WIFI_COMBO_MS           3000
 #define WIFI_REQUEST_MS         (30u * 60u * 1000u)
 // Mode "only while the console is off": Wi-Fi goes off this long after the console switches on
 #define WIFI_WHILE_OFF_GRACE_MS 15000

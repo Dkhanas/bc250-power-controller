@@ -14,7 +14,8 @@
     <a class="link" href="/settings/wifi"><div class="grow"><div class="name">Wi-Fi</div><div class="mut" id="v_wifi"></div></div></a>
     <a class="link" href="/settings/power"><div class="grow"><div class="name">Turn off when not used</div><div class="mut" id="v_power"></div></div></a>
     <a class="link" href="/settings/pin"><div class="grow"><div class="name">PIN</div><div class="mut" id="v_pin"></div></div></a>
-    <a class="link" href="/settings/ha" id="l_ha" style="display:none"><div class="grow"><div class="name">Home Assistant</div><div class="mut" id="v_ha"></div></div></a>
+    <a class="link" href="/settings/sound" id="l_sound"><div class="grow"><div class="name">Sounds</div><div class="mut" id="v_sound"></div></div></a>
+    <a class="link" href="/settings/ha" id="l_ha"><div class="grow"><div class="name">Home Assistant</div><div class="mut" id="v_ha"></div></div></a>
     <a class="link" href="/settings/firmware"><div class="grow"><div class="name">Firmware</div><div class="mut" id="v_fw"></div></div></a>
   </div>
   <div class="card menu">
@@ -37,8 +38,10 @@ function put(id, text, cls) {
   cache[id] = [text, cls || 'mut'];
 }
 function save() { try { localStorage.setItem(CACHE, JSON.stringify(cache)); } catch (e) {} }
+// v12: a feature that's off / missing hardware: its menu item is greyed out (still opens, to explain or switch it on)
+function dim(id, off) { $(id).classList.toggle('off', !!off); cache[id] = !!off; }
 Object.keys(cache).forEach(id => {
-  if (id === 'l_ha') { $('l_ha').style.display = cache.l_ha ? '' : 'none'; return; }
+  if (id === 'l_ha' || id === 'l_sound') { $(id).classList.toggle('off', !!cache[id]); return; }
   if (id === 'w_dot') { $('w_dot').style.display = cache.w_dot ? '' : 'none'; return; }
   put(id, cache[id][0], cache[id][1]);
 });
@@ -65,9 +68,12 @@ async function loadSettingsPart() {
   if (!cur) return false;
   put('v_wifi', (cur.ssid || 'No network saved') + ' · ' + (WIFI_MODES[cur.wifi_mode] || ''));
   put('v_pin', cur.pin ? 'Set' : 'Not set: anyone on your network can use the buttons');
-  $('l_ha').style.display = cur.ha ? '' : 'none';
-  cache.l_ha = !!cur.ha;
-  if (cur.ha) put('v_ha', cur.mqtt_host ? cur.mqtt_host + ':' + cur.mqtt_port : 'Off');
+  const haOn = cur.ha_on && cur.mqtt_host;
+  dim('l_ha', !haOn);
+  put('v_ha', haOn ? 'On · ' + cur.mqtt_host + ':' + cur.mqtt_port : cur.ha_on ? 'On, but no broker set' : 'Off');
+  const bz = cur.buzzer || {};
+  dim('l_sound', !bz.usable);
+  put('v_sound', !bz.usable ? 'No buzzer connected' : ['Normal', 'Quiet', 'Off'][cur.sound] || '');
   autoOff = cur.auto_off;
   return true;
 }

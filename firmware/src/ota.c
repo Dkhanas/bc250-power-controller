@@ -489,7 +489,7 @@ static void prev_scan(void) {
     if (!exe || !ver || !find_in(s, prev.size, ota_marker)) return;
     char ha[24];   // built at run time, so this firmware's own text doesn't contain it
     snprintf(ha, sizeof(ha), "%s/%s/", "homeassistant", "switch");
-    prev.ha = find_in(s, prev.size, ha);
+    prev.ha = prev.major < 12 && find_in(s, prev.size, ha);   // v12+: one file, Home Assistant always built in
     prev.ok = true;
 }
 

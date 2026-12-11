@@ -36,4 +36,6 @@ void net_radio_was_reset(void);   // the CYW43 chip was reset (Bluetooth repair)
 void net_print_status(void);      // "net" command on the log port
 void net_wifi_request(void);      // turn Wi-Fi on now (case button 8 s / log port), for WIFI_REQUEST_MS after last use
 void net_console_on(bool on);     // console state, for WIFI_MODE_WHILE_OFF
+bool net_wifi_is_on(void);        // v12: Wi-Fi allowed to run right now (mode or request)
+void net_wifi_off_now(void);      // v12: off now (controller combo), until turned on again or the console turns on/off
 const char* net_mode_name(int mode);

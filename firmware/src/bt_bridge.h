@@ -15,6 +15,7 @@ extern volatile uint32_t bt_ev_input;          // v11: button pressed or stick /
 void bt_bridge_start(void);            // once, after cyw43_arch_init()
 void bt_disconnect_all(void);          // drop every controller (they go to sleep)
 void bt_rumble(uint8_t slot, uint8_t strong, uint8_t weak);   // Xbox 360 mode rumble
+void bt_rumble_ms(uint8_t slot, uint8_t strong, uint8_t weak, uint16_t ms);   // v12: rumble for ms
 void bt_native_task(uint32_t now_ms);  // feature-report fetching + USB -> controller output reports
 
 // Bluetooth health check: pings the radio with a harmless HCI command every BT_HEALTH_PERIOD_MS.
@@ -60,4 +61,7 @@ typedef struct {
     char name[24];     // what got paired
 } bt_pair_info_t;
 void bt_pairing_info(bt_pair_info_t* pi);
-void bt_restart_now(void);     // manual restart (log port command), for testing
+void bt_restart_now(void);
+// v12: the slot of a controller that has held the Wi-Fi combo (PS/Xbox/Home + Options/Menu/+, or
+// Share/View/- + Options/Menu/+) for WIFI_COMBO_MS - once per hold; -1 = none
+int bt_wifi_combo_task(uint32_t now_ms);     // manual restart (log port command), for testing

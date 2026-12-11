@@ -1,6 +1,6 @@
 # Builds the firmware on every push / pull request, with the library versions pinned in firmware/deps.env.
-# The .uf2 files (without / with Home Assistant; + the v9 partition table as a fallback) are attached to each run
-# (Actions tab -> run -> Artifacts). A GitHub Release with the two firmware files and the "## v9" notes from
+# The .uf2 file (v12: one file, Home Assistant built in; + the v9 partition table as a fallback) are attached to each run
+# (Actions tab -> run -> Artifacts). A GitHub Release with the firmware file and the "## v9" notes from
 # CHANGELOG.md is published either
 #   - from GitHub: Actions tab -> Firmware -> "Run workflow" -> type the version (v8) -> Run, or
 #   - from the command line: git tag v8 && git push origin v8
@@ -48,7 +48,6 @@ jobs:
           name: bc250_power-${{ github.ref_name }}-${{ github.run_number }}
           path: |
             firmware/build/bc250_power.uf2
-            firmware/build/bc250_power_ha.uf2
             firmware/build/bc250_partition_table.uf2
 
       - name: Publish release
@@ -75,8 +74,7 @@ jobs:
             exit 1
           fi
           cp firmware/build/bc250_power.uf2 "bc250_power_${TAG}.uf2"
-          cp firmware/build/bc250_power_ha.uf2 "bc250_power_${TAG}_ha.uf2"
-          FILES=("bc250_power_${TAG}.uf2" "bc250_power_${TAG}_ha.uf2")
+          FILES=("bc250_power_${TAG}.uf2")
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Release exists: replace its files and notes
             gh release upload "$TAG" "${FILES[@]}" --clobber

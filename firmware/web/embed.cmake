@@ -1,7 +1,7 @@
 # Turns the files in web/ into a C header (web_assets.h) so the Pico can serve them.
 # Run by the build: cmake -DDIR=<web dir> -DOUT=<header> -P embed.cmake
 set(FILES index.html setup.html settings.html settings-wifi.html settings-power.html settings-pin.html
-          settings-ha.html settings-firmware.html settings-status.html settings-log.html style.css app.js manifest.webmanifest icon.png)
+          settings-ha.html settings-sound.html settings-firmware.html settings-status.html settings-log.html style.css app.js manifest.webmanifest icon.png)
 set(body "// Generated from firmware/web/ by embed.cmake - edit the files there, not this header.\n#pragma once\n#include <stdint.h>\n\n")
 set(table "typedef struct { const char* path; const char* type; const uint8_t* data; uint32_t len; } web_asset_t;\nstatic const web_asset_t web_assets[] = {\n")
 foreach(f ${FILES})

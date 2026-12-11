@@ -25,7 +25,7 @@ pico_sdk_init()
 
 # Firmware version. v9+: also the image version the RP2350 bootrom uses to pick between the two firmware slots
 # (A/B, see partition_table.json), so raise it for every release: MAJOR = vN, MINOR = fix number (v9.1 -> 9, 1).
-set(BC250_FW_MAJOR 11)
+set(BC250_FW_MAJOR 12)
 set(BC250_FW_MINOR 0)
 if(BC250_FW_MINOR EQUAL 0)
     set(BC250_FW_VERSION "v${BC250_FW_MAJOR}")
@@ -35,9 +35,9 @@ endif()
 message(STATUS "BC-250 firmware ${BC250_FW_VERSION}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fw_version.txt "${BC250_FW_VERSION}")   # checked by the release workflow
 
-# Shared by both firmware variants
 set(BC250_SOURCES
     src/main.c
+    src/buzzer.c
     src/bt_bridge.c
     src/usb_xinput.c
     src/usb_device.c
@@ -54,7 +54,7 @@ set(BC250_SOURCES
 # v8: web pages (firmware/web/) are embedded into the firmware as web_assets.h
 set(WEB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/web)
 set(WEB_FILES index.html setup.html settings.html settings-wifi.html settings-power.html settings-pin.html
-    settings-ha.html settings-firmware.html settings-status.html settings-log.html style.css app.js manifest.webmanifest icon.png)
+    settings-ha.html settings-sound.html settings-firmware.html settings-status.html settings-log.html style.css app.js manifest.webmanifest icon.png)
 list(TRANSFORM WEB_FILES PREPEND ${WEB_DIR}/ OUTPUT_VARIABLE WEB_DEPS)
 set(WEB_HDR ${CMAKE_CURRENT_BINARY_DIR}/generated/web_assets.h)
 add_custom_command(OUTPUT ${WEB_HDR}
@@ -101,10 +101,9 @@ foreach(prop LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
     endif()
 endforeach()
 
-# One firmware file per variant:
-#   bc250_power.uf2     - everything, without Home Assistant
-#   bc250_power_ha.uf2  - the same + Home Assistant (MQTT)
-function(bc250_firmware name with_ha)
+# v12: one firmware file for everyone (bc250_power.uf2). Home Assistant (MQTT) is built in and switched on in
+# Settings; up to v11 it was a second file, bc250_power_ha.uf2.
+function(bc250_firmware name)
     add_executable(${name} ${BC250_SOURCES} ${WEB_HDR} ${PT_HDR})
     add_dependencies(${name} bc250_web bc250_partition_table)
     target_include_directories(${name} PRIVATE
@@ -121,17 +120,15 @@ function(bc250_firmware name with_ha)
         boot_uf2_headers
         pico_cyw43_arch_lwip_threadsafe_background
         pico_lwip_mdns
+        pico_lwip_mqtt
         pico_btstack_classic
         pico_btstack_cyw43
         tinyusb_device
         tinyusb_board
         bluepad32
     )
-    if(with_ha)
-        target_link_libraries(${name} PUBLIC pico_lwip_mqtt)
-    endif()
     # Wi-Fi host name (DHCP); the web page is also announced as bc250.local (mDNS)
-    target_compile_definitions(${name} PRIVATE CYW43_HOST_NAME=\"bc250\" BC250_HA=$<BOOL:${with_ha}>
+    target_compile_definitions(${name} PRIVATE CYW43_HOST_NAME=\"bc250\"
         BC250_FW_VERSION=\"${BC250_FW_VERSION}\"
         PICO_CRT0_IMAGE_TYPE_TBYB=1)   # v9: an update starts "on trial" and is kept only once it runs (ota.c)
     # v9: version (A/B choice) + SHA-256 hash in the image: the bootrom refuses a damaged firmware
@@ -143,6 +140,5 @@ function(bc250_firmware name with_ha)
     pico_add_extra_outputs(${name})
 endfunction()
 
-bc250_firmware(bc250_power OFF)
-bc250_firmware(bc250_power_ha ON)
+bc250_firmware(bc250_power)
 

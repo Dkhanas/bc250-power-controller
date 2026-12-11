@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BC-250 sounds</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main>
+  <a class="back" href="/settings">&lsaquo; Settings</a>
+  <h1>Sounds</h1>
+  <div class="card" id="hw">
+    <h2>Buzzer</h2>
+    <div id="hwtext" class="mut">…</div>
+    <button class="sec" id="check" onclick="check()" style="margin-top:12px">Check again</button>
+    <div class="chk"><input type="checkbox" id="force" onchange="saveNow({ buzzer_mode: this.checked ? 1 : 0 }, 'forcemsg').then(load)">
+      <label for="force" style="margin:0">I have one connected: always use it</label></div>
+    <div class="mut" id="forcemsg" style="margin-top:4px"></div>
+  </div>
+  <div class="card" id="vol">
+    <label for="sound" style="margin-top:0">Button sounds <span id="msg" class="mut"></span></label>
+    <select id="sound" onchange="saveNow({ sound: $('sound').value }, 'msg')">
+      <option value="0">Normal</option>
+      <option value="1">Quiet</option>
+      <option value="2">Off</option>
+    </select>
+    <button class="sec" id="test" onclick="test()" style="margin-top:12px">Test</button>
+  </div>
+  <div class="card mut">
+    <b>What you hear</b>
+    <div class="kv"><span>Click: console on</span><span>rising chirp</span></div>
+    <div class="kv"><span>Click: shut down</span><span>falling chirp</span></div>
+    <div class="kv"><span>Click ignored (still starting)</span><span>low buzz</span></div>
+    <div class="kv"><span>Double click: pairing open</span><span>two beeps</span></div>
+    <div class="kv"><span>Controller paired</span><span>three notes</span></div>
+    <div class="kv"><span>Pairing timed out</span><span>low beep</span></div>
+    <div class="kv"><span>Holding: force off coming</span><span>ticks</span></div>
+    <div class="kv"><span>Forced off</span><span>long low tone</span></div>
+    <div class="kv"><span>Wi-Fi on (case button 8 s / controller)</span><span>two high beeps</span></div>
+    <div class="kv"><span>Wi-Fi off (controller)</span><span>high, then low beep</span></div>
+    <div class="kv"><span>1 min before auto-off</span><span>three beeps</span></div>
+  </div>
+</main>
+<script src="/app.js"></script>
+<script>
+function show(b) {
+  const t = $('hwtext');
+  if (b.found) {
+    t.className = 'ok';
+    t.textContent = 'Found on GP' + b.pin + ' ✓';
+  } else {
+    t.className = 'mut';
+    t.innerHTML = 'No buzzer found on GP' + b.pin + '. Connect a passive piezo (e.g. KY-006): <b>S</b> to GP' + b.pin +
+      ' (pin 24), <b>−</b> to GND, then tap <b>Check again</b>.' +
+      (b.mode ? '' : ' A buzzer with its own driver may not be seen: tick the box below to use it anyway.');
+  }
+  $('force').checked = b.mode === 1;
+  // volume card: greyed out until a buzzer can be used
+  $('vol').classList.toggle('off', !b.usable);
+  $('sound').disabled = $('test').disabled = !b.usable;
+}
+async function load() {
+  const cur = await loadSettings('msg');
+  if (!cur) return;
+  $('sound').value = String(cur.sound);
+  show(cur.buzzer);
+}
+async function check() {
+  $('check').disabled = true;
+  $('hwtext').className = 'mut'; $('hwtext').textContent = 'Checking…';
+  const r = await post('/api/buzzer_check');
+  $('check').disabled = false;
+  if (!r || !r.ok) { $('hwtext').className = 'bad'; $('hwtext').textContent = 'Check failed' + (r ? ' (' + r.status + ')' : ''); return; }
+  await load();
+}
+async function test() {
+  const r = await post('/api/beep', { sound: $('sound').value });
+  $('msg').className = r && r.ok ? 'mut' : 'bad';
+  $('msg').textContent = r && r.ok ? '' : ($('sound').value === '2' ? 'Sounds are off' : 'No buzzer');
+}
+load();
+</script>
+</body>
+</html>

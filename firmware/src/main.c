@@ -17,10 +17,14 @@
 //  v9: Wi-Fi setup checks the network before saving it; firmware update from the web page (A/B, rollback);
 //      pairing window by double click (was hold 2 s); Wi-Fi on at power-up / after a firmware install
 //  v11: turn off when not used - clean shutdown after N minutes without controller input (Settings page)
+//  v12: optional buzzer on GP18 (found by itself) - sounds for the button, pairing, auto-off warning;
+//       one firmware with Home Assistant built in (switched on in Settings)
 
 #include <stdio.h>
+#include <string.h>
 
 #include "bt_bridge.h"
+#include "buzzer.h"
 #include "log.h"
 #include "net.h"
 #include "ota.h"
@@ -399,6 +403,7 @@ static void auto_off_task(uint32_t t, bool used) {
                (unsigned long)(idle / 60000), (unsigned long)((lim - idle) / 1000));
         for (int i = 0; i < MAX_PADS; i++)
             if (pads[i].used) bt_rumble((uint8_t)i, 255, 255);   // warning buzz; it stops by itself
+        buzzer_play(SND_AUTO_OFF_WARN);   // v12
         net_notify_change();
     }
     if (idle >= lim) {
@@ -488,6 +493,37 @@ static void battery_task(uint32_t t) {
     battery_low_any = any;
 }
 
+// ------------------------------------------------------------------ v12: sounds that aren't a direct button result
+// Pairing: window opened (button, page, Home Assistant, log port), then paired / time up.
+static void pairing_sounds(void) {
+    static bool started, was_active;
+    static uint32_t seen_seq;
+    bt_pair_info_t pi;
+    bt_pairing_info(&pi);
+    if (started) {
+        if (pi.active && !was_active) buzzer_play(SND_PAIR_OPEN);
+        if (pi.seq != seen_seq) buzzer_play(strcmp(pi.result, "paired") == 0 ? SND_PAIRED : SND_PAIR_TIMEOUT);
+    }
+    started = true;
+    was_active = pi.active;
+    seen_seq = pi.seq;
+}
+
+// Holding the button past FORCE_OFF_WARN_MS with the console on: a tick every 0.25 s until the force-off at 5 s
+static void force_off_ticks(uint32_t t) {
+    static uint32_t next_tick;
+    if (!btn_db.stable || btn_long_fired || state == ST_OFF) return;
+    uint32_t held = t - btn_down_at;
+    if (held < FORCE_OFF_WARN_MS) {
+        next_tick = btn_down_at + FORCE_OFF_WARN_MS;
+        return;
+    }
+    if ((int32_t)(t - next_tick) >= 0) {
+        buzzer_play(SND_FORCE_TICK);
+        next_tick = t + 250;
+    }
+}
+
 static void app_tick(uint32_t t) {
     btn_event_t btn = poll_button(t);
     debounce(&tpm_db, gpio_get(PIN_TPM), t, TPM_DEBOUNCE_MS);
@@ -508,18 +544,40 @@ static void app_tick(uint32_t t) {
 
     // Hold 5 s: force off, whatever is happening
     if (btn == BTN_LONG && state != ST_OFF) {
+        buzzer_play(SND_FORCE_OFF);
         power_off("button held");
         return;
     }
     // Double click: open the pairing window (v9; v7-v8: hold 2 s)
     if (btn == BTN_PAIR) {
-        if (cyw43_ok) bt_pairing_start();
+        if (cyw43_ok) bt_pairing_start();   // the "window open" sound comes from pairing_sounds()
+        else buzzer_play(SND_IGNORED);
         return;
     }
     // Console off, hold 8 s and release: Wi-Fi on (v8, every Wi-Fi mode)
     if (btn == BTN_WIFI) {
-        if (cyw43_ok) net_wifi_request();
+        if (cyw43_ok) {
+            net_wifi_request();
+            buzzer_play(SND_WIFI_ON);
+        } else {
+            buzzer_play(SND_IGNORED);
+        }
         return;
+    }
+
+    // v12: Wi-Fi combo held 3 s on a controller: Wi-Fi on (as the 8 s case-button hold, but also while playing),
+    // or off if it is on. Long rumble = on, short = off.
+    int combo_slot = cyw43_ok ? bt_wifi_combo_task(t) : -1;
+    if (combo_slot >= 0) {
+        if (net_wifi_is_on()) {
+            net_wifi_off_now();
+            bt_rumble_ms((uint8_t)combo_slot, 120, 120, 150);
+            buzzer_play(SND_WIFI_OFF);
+        } else {
+            net_wifi_request();
+            bt_rumble_ms((uint8_t)combo_slot, 220, 220, 500);
+            buzzer_play(SND_WIFI_ON);
+        }
     }
 
     // TPM low long enough while the board was up -> it has shut down
@@ -538,6 +596,7 @@ static void app_tick(uint32_t t) {
     switch (state) {
         case ST_OFF:
             if (btn == BTN_SHORT) {
+                buzzer_play(SND_POWER_ON);
                 power_on("button");
             } else if (ev_conn || ev_sys) {
                 if (bt_wake_allowed(t)) {
@@ -556,17 +615,23 @@ static void app_tick(uint32_t t) {
                 power_off("board did not start (no TPM signal)");
             }
             // short press while booting is ignored (hold 5 s to abort)
+            if (btn == BTN_SHORT) buzzer_play(SND_IGNORED);
             break;
 
         case ST_RUNNING:
             if (btn == BTN_SHORT) {
-                if (request_power_key()) set_state(ST_STOPPING);
-                else printf("bc250: USB not connected - cannot send power key (hold 5 s to force off)\n");
+                if (request_power_key()) {
+                    buzzer_play(SND_SHUTDOWN);
+                    set_state(ST_STOPPING);
+                } else {
+                    buzzer_play(SND_IGNORED);
+                    printf("bc250: USB not connected - cannot send power key (hold 5 s to force off)\n");
+                }
             }
             break;
 
         case ST_STOPPING:
-            if (btn == BTN_SHORT) request_power_key();   // press again = send again
+            if (btn == BTN_SHORT) buzzer_play(request_power_key() ? SND_SHUTDOWN : SND_IGNORED);   // press again = send again
             if (t - state_since >= SHUTDOWN_WAIT_MS) {   // SteamOS ignored the key - give up
                 key_phase = KEY_IDLE;
                 key_identity = false;
@@ -600,6 +665,9 @@ static void app_tick(uint32_t t) {
 
     power_key_task(t);
     led_task(t);
+    force_off_ticks(t);   // v12
+    if (cyw43_ok) pairing_sounds();
+    buzzer_task(t);
 
     // Bluetooth health + self-repair (Bluepad32/BTstack calls need the lock, so it runs here)
     if (cyw43_ok && !bt_health_task(t) && !bt_dead) {
@@ -655,6 +723,7 @@ int main(void) {
         watchdog_hw->scratch[2] = 0;
     }
     watchdog_hw->scratch[0] = 0;
+    buzzer_init();   // v12: is a buzzer connected to GP18? (a few ms)
     ota_boot_init();   // v9: which firmware slot, update on trial?
     ota_setup_slots();   // v9: first start without slots (copied over USB): set them up once, restarts
 
