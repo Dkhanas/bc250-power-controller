@@ -44,6 +44,12 @@ Fixed
   firmware never started properly"): the kept-log feature read its flash sector through the slot-translated address
   range and crashed at start-up. It now reads the real flash address. The released `bc250_power_v11.uf2` has this bug:
   don't install it, go to v12.
+- **Firmware uploads from the page broke off, the page froze for ~3 s every few seconds, Wi-Fi rejoining failed with
+  "network not found":** Bluetooth kept the shared radio busy almost all the time (Bluepad32 searches for new
+  controllers non-stop: inquiry ~3.8 s of every 5 s plus a 100 % BLE scan). Now the search runs only while the
+  pairing window is open; outside it paired controllers still reconnect (Classic ones page the Pico, Xbox through a
+  ~10 % BLE scan). Measured on the real Pico: upload 1.6 MB in ~9 s instead of stalling. An upload now also waits
+  15 s (was 5 s) for data before giving up.
 - The firmware page no longer calls a v12+ firmware in the other slot "-ha".
 - Saving **any** setting (sound level, auto-off, PIN, Wi-Fi mode…) dropped Wi-Fi for ~10 s while the Pico rejoined the
   network, so the page lost it after each change. Now it rejoins only when the network name or password changes, and

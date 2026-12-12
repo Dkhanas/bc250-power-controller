@@ -99,6 +99,11 @@
 // v10: restart Bluetooth when a Bluetooth LE controller (Xbox) drops before it is ready this many times in a
 // row, however far apart the attempts are. A controller that gets ready resets the count.
 #define BT_LE_FAILS_MAX         2
+// v12: outside the pairing window the Pico doesn't search for new controllers (no BR/EDR inquiry) and the BLE scan
+// (bonded Xbox controllers reconnect through it) runs at window / interval, in 0.625 ms units: 30 ms every 300 ms.
+// Bluepad32's default (always 100 % + inquiry) left Wi-Fi almost no air time.
+#define BT_LE_SCAN_IDLE_WINDOW   48
+#define BT_LE_SCAN_IDLE_INTERVAL 480
 #define BT_RESTART_STOP_MS      10000   // stack must stop within this
 #define BT_RESTART_START_MS     20000   // and be running again within this
 // At most this many Bluetooth restarts per window; after that the Pico restarts itself

@@ -857,6 +857,42 @@ bool bt_restarting(void) { return rec != REC_IDLE; }
 
 bool bt_stack_ready(void) { return uni_bt_setup_is_ready() && hci_get_state() == HCI_STATE_WORKING; }
 
+// ---- v12: radio time for Wi-Fi
+// The CYW43 has one radio for Wi-Fi and Bluetooth. Bluepad32 looks for new controllers all the time: a BR/EDR
+// periodic inquiry (3.84 s of every 4-5 s) plus a BLE scan with window = interval (100 %). Wi-Fi then gets almost no
+// air time: the page stalls for ~3 s every few seconds, firmware uploads break off ("connection idle"), rejoining
+// fails with "network not found". New controllers are only taken while the pairing window is open anyway, so:
+//  - pairing window open: full search, as Bluepad32 does it;
+//  - closed: no inquiry (paired Classic controllers - DualSense, DS4, Switch Pro - reconnect by paging the Pico, which
+//    is page scan and stays on), and the BLE scan at BT_LE_SCAN_IDLE_WINDOW / _INTERVAL (~10 %): enough to see a
+//    bonded Xbox controller advertising when its button is pressed.
+// Re-applied after every Bluetooth (re)start, because Bluepad32 starts the full search again then.
+void bt_radio_task(uint32_t t) {
+    static int applied = -1;   // 1 = full search (pairing), 0 = idle, -1 = not applied since the stack came up
+    static uint32_t ready_since, checked;
+    if (t - checked < 200) return;
+    checked = t;
+    if (!bt_stack_ready() || rec != REC_IDLE) {
+        ready_since = 0;
+        applied = -1;
+        return;
+    }
+    if (!ready_since) ready_since = t | 1u;
+    if (t - ready_since < 1000) return;   // let Bluepad32 finish starting its own search first
+    int want = bt_pairing_active() ? 1 : 0;
+    if (want == applied) return;
+    applied = want;
+    if (want) {
+        gap_set_scan_parameters(0, 48, 48);   // Bluepad32's own values (30 ms every 30 ms)
+        uni_bt_bredr_scan_start();
+        logi("bc250: radio: searching for new controllers (pairing window)\n");
+    } else {
+        uni_bt_bredr_scan_stop();
+        gap_set_scan_parameters(0, BT_LE_SCAN_IDLE_INTERVAL, BT_LE_SCAN_IDLE_WINDOW);
+        logi("bc250: radio: search for new controllers off - more air time for Wi-Fi (paired controllers still reconnect)\n");
+    }
+}
+
 static void bt_restart(uint32_t t, const char* why) {
     if (rec != REC_IDLE || bt_gave_up) return;
     if (!rec_window_start || t - rec_window_start >= BT_RESTART_WINDOW_MS) {

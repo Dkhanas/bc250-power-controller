@@ -96,6 +96,10 @@ void ota_boot_init(void) {
     if (boot_part > 1) boot_part = -1;   // not an A/B slot
     rom_load_partition_table(workarea, sizeof(workarea), false);   // after a watchdog start it isn't loaded yet
     uint32_t s = watchdog_hw->scratch[OTA_SCRATCH];
+    // KNOWN ISSUE (seen 12 Dec 2026 on the real Pico): after a page update this marker is gone (the bootrom's reboot
+    // into the new slot doesn't keep watchdog scratch 3), so the update is taken for a USB install and kept at once,
+    // without the trial. A firmware that crashes at start-up still goes back (the bootrom's own trial watchdog); one
+    // that starts but has no Bluetooth does not. To fix: keep the marker somewhere that survives (e.g. POWMAN scratch).
     if (!watchdog_caused_reboot()) s = 0;
 
     if (boot_part >= 0)

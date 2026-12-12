@@ -34,6 +34,7 @@ typedef struct {            // v11: the same, for the web status page
 void bt_health_info(uint32_t now_ms, bt_health_t* h);
 bool bt_restarting(void);      // Bluetooth restart in progress (don't touch the CYW43 chip)
 bool bt_stack_ready(void);     // Bluetooth stack up and working (v9: a new firmware is kept only then)
+void bt_radio_task(uint32_t now_ms);   // v12: search for new controllers only while pairing (frees the radio for Wi-Fi)
 
 // v7: pairing window. Outside it, controllers in pairing mode are ignored (bonded controllers
 // still reconnect). Closes after PAIRING_WINDOW_MS or as soon as a new controller is paired.

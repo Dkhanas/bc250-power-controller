@@ -630,3 +630,25 @@ translation, window = slot size), so that address lies past the slot → bus fau
 ran; the trial watchdog then sent the Pico back to the other slot. It now reads `XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE +
 KEEP_OFFSET` (the real flash address), as BTstack's flash store does. Every release v11 build has this bug (only an
 earlier v11 test build without the kept log runs); the old slot-A firmware stays usable, so nothing is bricked.
+
+### Fix: Bluetooth hogged the radio (uploads broke off, page froze)
+Seen on the real Pico (12 Dec 2026): page uploads stopped after a few hundred KB; pinging the page during an upload
+showed ~3 s freezes every ~5 s; after saving settings, rejoining Wi-Fi failed with "network not found" for minutes.
+Cause: the CYW43 has one radio for Wi-Fi and Bluetooth, and Bluepad32 searches for new controllers all the time - a
+BR/EDR periodic inquiry (3.84 s of every 4-5 s) plus a BLE scan with window = interval (100 %). Wi-Fi got almost no
+air time.
+- New (`bt_radio_task()` in `bt_bridge.c`): **no inquiry outside the pairing window**; the BLE scan stays on at
+  `BT_LE_SCAN_IDLE_WINDOW` / `BT_LE_SCAN_IDLE_INTERVAL` (30 ms every 300 ms, ~10 %). While the pairing window is open:
+  full search as before. Re-applied after every Bluetooth (re)start. Log: `radio: search for new controllers off`.
+- Paired controllers still reconnect: DualSense / DS4 / Switch Pro page the Pico (page scan, unchanged); a bonded Xbox
+  controller advertises when its button is pressed and is caught by the 10 % BLE scan (may take a moment longer).
+  **Test after updating:** wake the console with each controller's PS / Xbox / Home button.
+- Result on the real Pico: a 1.6 MB upload in ~9 s (~180 KB/s), no freezes.
+- An upload connection now waits 15 s (was 5 s) without data before giving up, and logs `update: no data for 15 s`.
+
+**Known issue (not fixed):** after a page update the Pico logs `installed over USB - kept` instead of `started on
+trial`: the marker the old firmware leaves in watchdog scratch 3 doesn't survive the bootrom's reboot into the new
+slot. So a page update is kept at once. A firmware that crashes at start-up still goes back by itself (the bootrom's
+trial watchdog, seen with v11 → v12); one that starts but whose Bluetooth doesn't work is not rolled back. Also the
+firmware page says "the previous firmware never started properly" for a slot that ran fine (the image's try-before-
+you-buy flag is read as "never kept"), which blocks "Go back".

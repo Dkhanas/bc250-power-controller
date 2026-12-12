@@ -1212,7 +1212,11 @@ static err_t h_poll(void* arg, struct tcp_pcb* pcb) {
     (void)pcb;
     hconn_t* c = arg;
     if (c && c->out_left) h_pump(c);         // v11: retry a send that found the buffer full
-    if (c && ++c->idle >= 10) h_close(c);   // ~5 s without progress
+    // ~5 s without progress; v12: 15 s for a firmware upload (Wi-Fi shares the radio with Bluetooth, gaps happen)
+    if (c && ++c->idle >= (c->upload ? 30 : 10)) {
+        if (c->upload) printf("bc250: update: no data for 15 s - upload stopped\n");
+        h_close(c);
+    }
     return ERR_OK;
 }
 

@@ -680,6 +680,7 @@ static void app_tick(uint32_t t) {
     buzzer_task(t);
 
     // Bluetooth health + self-repair (Bluepad32/BTstack calls need the lock, so it runs here)
+    if (cyw43_ok) bt_radio_task(t);   // v12: search for new controllers only while pairing
     if (cyw43_ok && !bt_health_task(t) && !bt_dead) {
         bt_dead = true;
         printf("bc250: Bluetooth restarts did not help - Pico will restart %s\n",
