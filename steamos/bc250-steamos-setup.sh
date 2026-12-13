@@ -44,6 +44,8 @@ PICO_LOCAL=""          # --pico-local <path>: install.sh, or the repo folder, to
 PICO_ONLINE=0          # --pico-online: download install.sh from GitHub instead of a local copy
 PICO_INSTALLER=""      # chosen by pick_pico
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"   # steamos/ of the repo when run from there
+BOOT_MENU="off"       # GRUB menu at startup: off = straight into SteamOS, on = toolkit recovery menu (1 s)
+TOOLKIT_MENU_CONF="$HOME/.bc250-toolkit/recovery-menu.conf"   # read by /etc/grub.d/42_bc250-recovery
 MIN_FREE_MB=1000      # want this much free on / before big steps
 FLOOR_FREE_MB=200     # stop below this
 
@@ -382,11 +384,53 @@ stage_pico() {
   return 0
 }
 
+grub_cfg() { [[ -f /boot/grub/grub.cfg ]] && echo /boot/grub/grub.cfg || echo /efi/EFI/steamos/grub.cfg; }
+
+# GRUB menu at startup. SteamOS hides it (/etc/default/grub: timeout 0, hidden), but the toolkit's
+# /etc/grub.d/42_bc250-recovery shows it for BC250_TIMEOUT s when BC250_MENU=on in its prefs file.
+# The toolkit's Install All (post-update) can bring it back, so finish sets it again.
+stage_bootmenu() {
+  local want="${1:-$BOOT_MENU}" conf="$TOOLKIT_MENU_CONF" cfg changed=0
+  [[ "$want" == on || "$want" == off ]] || die "Usage: $0 bootmenu on|off"
+  say "Boot menu (GRUB) at startup: $want"
+  if [[ ! -f /etc/grub.d/42_bc250-recovery ]]; then
+    ok "No toolkit recovery menu - SteamOS default (hidden) applies"; return 0
+  fi
+  if sudo test -f "$conf"; then
+    if ! sudo grep -qx "BC250_MENU=$want" "$conf"; then
+      if sudo grep -q '^BC250_MENU=' "$conf"; then
+        sudo sed -i "s/^BC250_MENU=.*/BC250_MENU=$want/" "$conf"
+      else
+        echo "BC250_MENU=$want" | sudo tee -a "$conf" >/dev/null
+      fi
+      changed=1
+    fi
+  else
+    sudo mkdir -p "$(dirname "$conf")"
+    printf '# BC-250 recovery menu prefs - parsed by the grub.d script at grub-mkconfig time.\nBC250_MENU=%s\nBC250_TIMEOUT=1\n' \
+      "$want" | sudo tee "$conf" >/dev/null
+    changed=1
+  fi
+  # rebuild also when the prefs are right but the boot config was made with the old setting
+  cfg=$(grub_cfg)
+  if [[ "$want" == off ]] && sudo grep -q 'timeout_style=menu' "$cfg" 2>/dev/null; then changed=1; fi
+  if [[ "$want" == on ]] && ! sudo grep -q 'timeout_style=menu' "$cfg" 2>/dev/null; then changed=1; fi
+  if (( ! changed )); then ok "Boot menu already $want"; return 0; fi
+  if sudo update-grub >/dev/null 2>&1; then
+    ok "Boot menu $want (boot config rebuilt)"
+    [[ "$want" == off ]] && echo "  Recovery entries are still there, just hidden. Show them again: $0 bootmenu on"
+  else
+    warn "update-grub failed - run: sudo update-grub"
+  fi
+  return 0
+}
+
 stage_finish() {
-  say "6. Sleep block, power key, audio, lock"
+  say "6. Sleep block, power key, audio, boot menu, lock"
   unlock
   sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
   ok "Sleep/suspend/hibernate masked (sleep froze the board)"
+  stage_bootmenu
   stage_pico
   local card
   card=$(pactl list cards short 2>/dev/null | awk '/pci-0000_01_00\.1/{print $2; exit}' || true)
@@ -440,6 +484,10 @@ stage_verify() {
   else warn "wlan0 missing (rebuild Wi-Fi: $0 wifi)"; fi
   bluetoothctl list 2>/dev/null | grep -q Controller && ok "Bluetooth controller present" || warn "No Bluetooth controller"
   [[ "$(systemctl is-enabled sleep.target 2>/dev/null || true)" == masked ]] && ok "Sleep masked" || warn "Sleep not masked"
+  if [[ -f /etc/grub.d/42_bc250-recovery ]]; then
+    local bm; bm=$(sudo grep -q 'timeout_style=menu' "$(grub_cfg)" 2>/dev/null && echo on || echo off)
+    [[ "$bm" == "$BOOT_MENU" ]] && ok "Boot menu $bm" || warn "Boot menu $bm (want $BOOT_MENU - fix: $0 bootmenu $BOOT_MENU)"
+  fi
   local pk; pk=$(busctl get-property org.freedesktop.login1 /org/freedesktop/login1 org.freedesktop.login1.Manager HandlePowerKey 2>/dev/null || true)
   [[ "$pk" == *poweroff* ]] && ok "logind power key = poweroff" || warn "logind power key: ${pk:-unknown}"
   if [[ -f /etc/bc250/install.sh ]]; then
@@ -491,7 +539,9 @@ Usage: $0 <command> [--local <path>]
                   monitor (bc250 temps / report / stutters); powerkey does the same)
   uv <mV>        Strong with undervolt, e.g. uv 25 (saved, re-applied after updates; uv 0 = plain Strong)
   gpu            re-apply your saved GPU table
-  clean          clear pacman cache, show free space
+  bootmenu on|off  show / hide the GRUB menu at startup (default: $BOOT_MENU; finish and
+                 post-update set it to that again, the toolkit's Install All can turn it back on)
+  clean         clear pacman cache, show free space
   reset          forget progress (state file)
 
   --local <path> Wi-Fi: build the AIC driver from a folder you cloned before (no git clone/pull).
@@ -540,6 +590,7 @@ case "${1:-help}" in
   pico|powerkey) preflight; stage_pico ;;
   uv)           preflight; stage_uv "${2:-}" ;;
   gpu)          preflight; stage_gpu ;;
+  bootmenu)     preflight; unlock; stage_bootmenu "${2:-$BOOT_MENU}"; lock ;;
   clean)        clean_cache ;;
   reset)        rm -f "$STATE_FILE"; ok "Progress reset" ;;
   *)            usage ;;

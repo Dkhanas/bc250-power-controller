@@ -219,6 +219,7 @@ static void led_task(uint32_t t) {
 // ------------------------------------------------------------------ power actions
 static void power_on(const char* why) {
     printf("bc250: PSU on (%s)\n", why);
+    buzzer_play(SND_POWER_ON);    // same chirp however it was started (button, controller, web / HA)
     psu(true);
     psu_was_ever_on = true;
     tpm_low_since = 0;
@@ -605,7 +606,6 @@ static void app_tick(uint32_t t) {
     switch (state) {
         case ST_OFF:
             if (btn == BTN_SHORT) {
-                buzzer_play(SND_POWER_ON);
                 power_on("button");
             } else if (ev_conn || ev_sys) {
                 if (bt_wake_allowed(t)) {

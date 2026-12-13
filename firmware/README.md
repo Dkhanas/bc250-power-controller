@@ -573,7 +573,7 @@ found. Three tries, the middle one counts. Log: `buzzer: found on GP18 (the pin 
 
 | Event | Sound |
 |---|---|
-| Click → power on | one short beep |
+| Power on (button, controller, page or Home Assistant) | one short beep |
 | Click → shutdown key sent (also a second click while shutting down) | short falling chirp |
 | Click ignored (still booting, or USB not connected so the key can't be sent) | one low short buzz |
 | Pairing window opens (double click, page, Home Assistant or log port) | two short beeps |
