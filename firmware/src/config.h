@@ -11,6 +11,8 @@
 // ---------------------------------------------------------------- buzzer (v12, optional)
 // Passive piezo (e.g. KY-006 module: S -> GP18, - -> GND). Found by itself at start-up; Settings -> Sounds.
 #define BUZZER_PIN          18   // GP18 (pin 24); PWM slice 1A (the LED on GP16 is slice 0A)
+#define BUZZER_PIN_B        19   // GP19 (pin 25, next to pin 24): optional 2nd leg for the piezo = about twice as loud
+                                 // (piezo between GP18 and GP19 instead of GP18 and GND). -1 = not used.
 #define BUZZER_ACTIVE_LOW   0    // 1 = a module that sounds on LOW (PNP driver; the check can't see those: "use it anyway")
 #define BUZZER_DUTY_NORMAL  50   // % of each tone period the pin is on: 50 = loudest
 #define BUZZER_DUTY_QUIET   6    // quieter: shorter pulses

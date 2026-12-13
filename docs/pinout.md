@@ -136,6 +136,7 @@ Top view, USB at the top (on the board the USB end faces the front):
 | 21 | GP16 | button LED+ (PWM) |
 | 22 | GP17 | button C (pull-up, pressed = low) |
 | 24 | GP18 | optional buzzer (passive piezo, e.g. KY-006 **S**; **−** to GND pin 23 or 38), firmware v12+ finds it by itself |
+| 25 | GP19 | optional: buzzer **−** here instead of GND = about twice as loud (firmware v12.0.2+) |
 | 39 | VSYS | power in from 5VSB through D1 1N5819 |
 | 3 / 18 / 23 | GND | board ground |
 

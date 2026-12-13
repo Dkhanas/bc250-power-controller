@@ -557,6 +557,11 @@ the MQTT code always in it (+18 KB, plenty of room in the 2 MB slot).
 For the passive piezo from the plan (**KY-006**): **S → GP18** (pin 24), **− → GND** (pin 23 or 38), middle pin empty.
 Driven straight from the pin's PWM (a piezo takes almost no current). Without a buzzer everything works as before.
 
+**Louder (v12.0.2):** move **−** from GND to **GP19** (pin 25, right next to pin 24). The Pico then drives both legs in
+turn, so the piezo gets 6.6 V peak to peak instead of 3.3 V: about twice as loud (+6 dB), no extra parts.
+`BUZZER_PIN_B 19` in `src/config.h` (−1 = off). With − on GND it still works as before. Both pins also drive at
+12 mA with fast edges (v12.0.2).
+
 **Found by itself:** at every start the Pico pulls GP18 low, lets go with only the internal pull-up and times how long
 the pin takes to read high. A bare pin is high within ~1 µs; a piezo (a small capacitor, a few nF) takes 0.1–5 ms; a
 buzzer behind an NPN transistor (PCB v13 option B) never gets there. Still low after 40 µs (`BUZZER_DETECT_US`) =
@@ -573,7 +578,7 @@ found. Three tries, the middle one counts. Log: `buzzer: found on GP18 (the pin 
 
 | Event | Sound |
 |---|---|
-| Power on (button, controller, page or Home Assistant) | one short beep |
+| Power on (button, controller, page or Home Assistant) | soft two-note rising chime, fades in and rings out (~0.45 s, v12.0.2) |
 | Click → shutdown key sent (also a second click while shutting down) | short falling chirp |
 | Click ignored (still booting, or USB not connected so the key can't be sent) | one low short buzz |
 | Pairing window opens (double click, page, Home Assistant or log port) | two short beeps |

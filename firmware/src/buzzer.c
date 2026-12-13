@@ -13,11 +13,19 @@
 // ------------------------------------------------------------------ sounds
 // One step = a tone (Hz, 0 = silence) for some ms. A piezo is loudest near its resonance (~2.5-4 kHz) and weak
 // below ~1 kHz, so even the "low" sounds stay above that.
+// vol = % of the volume setting's duty (0 or left out = 100): lets a sound fade in and out instead of clicking.
 typedef struct {
     uint16_t hz, ms;
+    uint8_t vol;
 } step_t;
 
-static const step_t s_power_on[] = {{3000, 60}};   // one short beep
+// Power on (v12.0.2): a soft two-note rising chime - fades in, steps up a fifth (D7 -> A7, both near the piezo's
+// loud range), then rings out over ~0.3 s. Fades are done with the pulse width (narrower = quieter).
+static const step_t s_power_on[] = {
+    {2349, 8, 25},  {2349, 8, 55},  {2349, 70, 100}, {2349, 10, 60},
+    {3520, 8, 70},  {3520, 110, 100},
+    {3520, 40, 80}, {3520, 40, 62}, {3520, 40, 46}, {3520, 40, 32}, {3520, 40, 20}, {3520, 40, 10}, {3520, 30, 4},
+};
 static const step_t s_shutdown[] = {{3400, 45}, {2700, 45}, {2000, 70}};
 static const step_t s_ignored[] = {{1200, 120}};
 static const step_t s_pair_open[] = {{3000, 80}, {0, 80}, {3000, 80}};
@@ -48,44 +56,86 @@ static bool found;
 static uint32_t rise_us;          // last check: how long the pin took to read high (0 = at once)
 static const step_t* seq;         // playing (NULL = quiet)
 static uint8_t seq_n, seq_i;
-static uint8_t duty;              // % for the sound playing
+static uint8_t duty;              // % for the sound playing (at vol 100)
+static uint16_t wrap = 1000;      // PWM counter top of the tone playing
 static uint32_t step_end;
 
 static inline uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
-static void tone(uint32_t hz) {
-    uint slice = pwm_gpio_to_slice_num(BUZZER_PIN), ch = pwm_gpio_to_channel(BUZZER_PIN);
-    if (!hz) {
-        pwm_set_chan_level(slice, ch, 0);   // inactive level (low, or high with BUZZER_ACTIVE_LOW)
+// v12.0.2: phase-correct PWM. Channel A (GP18) pulses around the start of each period. With BUZZER_PIN_B, channel B
+// (GP19, same slice) is inverted and pulses around the middle: a piezo wired between GP18 and GP19 then sees
+// +3.3 V and -3.3 V in turn (6.6 V peak to peak, about twice as loud) instead of 0 / 3.3 V. With the piezo's
+// other leg on GND, GP19 just toggles with nothing on it.
+#if BUZZER_PIN_B >= 0 && !BUZZER_ACTIVE_LOW
+#define BRIDGE 1
+#else
+#define BRIDGE 0
+#endif
+
+static void set_levels(uint32_t pct) {   // pulse width, % of the period on each pin (0 = quiet)
+    uint slice = pwm_gpio_to_slice_num(BUZZER_PIN);
+    uint16_t a = (uint16_t)((uint32_t)wrap * pct / 100u);
+    pwm_set_chan_level(slice, pwm_gpio_to_channel(BUZZER_PIN), a);   // 0 = inactive level
+#if BRIDGE
+    // inverted: high while counter >= level. Quiet: level above the top -> never high.
+    pwm_set_chan_level(slice, pwm_gpio_to_channel(BUZZER_PIN_B), pct ? (uint16_t)(wrap - a) : (uint16_t)(wrap + 1));
+#endif
+}
+
+static void tone(uint32_t hz, uint32_t pct) {
+    if (!hz || !pct) {
+        set_levels(0);
         return;
     }
+    uint slice = pwm_gpio_to_slice_num(BUZZER_PIN);
     uint32_t sys = clock_get_hz(clk_sys);
-    uint32_t div = (sys / hz + 65535u) / 65536u;   // smallest whole divider that fits the 16-bit counter
+    // phase-correct: one period = counting up to the top and back down = 2 x top
+    uint32_t div = (sys / (2u * hz) + 65533u) / 65534u;   // smallest whole divider that fits the 16-bit counter
     if (div < 1) div = 1;
     if (div > 255) div = 255;
-    uint32_t top = sys / (div * hz);
-    if (top > 65536u) top = 65536u;
+    uint32_t top = sys / (div * 2u * hz);
+    if (top > 65534u) top = 65534u;   // leaves room for "top + 1" (B quiet)
     if (top < 2) top = 2;
+    wrap = (uint16_t)(top - 1);   // the counter runs 0..wrap..0: period = 2 x (wrap + 1)
     pwm_set_clkdiv(slice, (float)div);
-    pwm_set_wrap(slice, (uint16_t)(top - 1));
-    pwm_set_chan_level(slice, ch, (uint16_t)(top * duty / 100u));
+    pwm_set_wrap(slice, wrap);
+    set_levels(pct);
 }
 
 static void pwm_setup(void) {
-    gpio_disable_pulls(BUZZER_PIN);
-    gpio_set_function(BUZZER_PIN, GPIO_FUNC_PWM);
     uint slice = pwm_gpio_to_slice_num(BUZZER_PIN);
     pwm_config cfg = pwm_get_default_config();
-    pwm_config_set_output_polarity(&cfg, BUZZER_ACTIVE_LOW, BUZZER_ACTIVE_LOW);
-    pwm_init(slice, &cfg, true);
-    pwm_set_chan_level(slice, pwm_gpio_to_channel(BUZZER_PIN), 0);
+    pwm_config_set_phase_correct(&cfg, true);
+    pwm_config_set_wrap(&cfg, wrap);
+    pwm_config_set_output_polarity(&cfg, BUZZER_ACTIVE_LOW, !BUZZER_ACTIVE_LOW);   // B is only used in BRIDGE
+    pwm_init(slice, &cfg, false);
+    set_levels(0);
+    pwm_set_enabled(slice, true);
+    // louder edges into the piezo's capacitance (default is 4 mA, slow slew)
+    gpio_disable_pulls(BUZZER_PIN);
+    gpio_set_drive_strength(BUZZER_PIN, GPIO_DRIVE_STRENGTH_12MA);
+    gpio_set_slew_rate(BUZZER_PIN, GPIO_SLEW_RATE_FAST);
+    gpio_set_function(BUZZER_PIN, GPIO_FUNC_PWM);
+#if BRIDGE
+    gpio_disable_pulls(BUZZER_PIN_B);
+    gpio_set_drive_strength(BUZZER_PIN_B, GPIO_DRIVE_STRENGTH_12MA);
+    gpio_set_slew_rate(BUZZER_PIN_B, GPIO_SLEW_RATE_FAST);
+    gpio_set_function(BUZZER_PIN_B, GPIO_FUNC_PWM);
+#endif
 }
+
+static uint32_t step_pct(const step_t* st) { return (uint32_t)duty * (st->vol ? st->vol : 100u) / 100u; }
 
 // ------------------------------------------------------------------ is one connected?
 // Pull the pin low (discharges a piezo), then let go with only the internal pull-up (~50-80 kOhm) and time how long
 // it takes to read high. Bare pin: a few pF, high within ~1 us. Piezo (10-100 nF): 0.5-8 ms. A buzzer driven through
 // an NPN transistor (GP18 -> resistor -> base) never reaches "high" (the base holds it at ~0.7 V): also "found".
 static uint32_t measure_rise_us(void) {
+#if BRIDGE
+    gpio_init(BUZZER_PIN_B);   // the piezo's other leg (if it's on GP19) held at 0 V, like GND
+    gpio_put(BUZZER_PIN_B, 0);
+    gpio_set_dir(BUZZER_PIN_B, GPIO_OUT);
+#endif
     gpio_init(BUZZER_PIN);   // plain GPIO (leaves PWM), input/output buffers on
     gpio_disable_pulls(BUZZER_PIN);
     gpio_put(BUZZER_PIN, 0);
@@ -143,7 +193,7 @@ void buzzer_play_at(sound_t s, int sound) {
     seq = sounds[s].s;
     seq_n = sounds[s].n;
     seq_i = 0;
-    tone(seq[0].hz);
+    tone(seq[0].hz, step_pct(&seq[0]));
     step_end = now_ms() + seq[0].ms;
 }
 
@@ -153,10 +203,10 @@ void buzzer_task(uint32_t t) {
     if (!seq || (int32_t)(t - step_end) < 0) return;
     if (++seq_i >= seq_n) {
         seq = NULL;
-        tone(0);
+        tone(0, 0);
         return;
     }
-    tone(seq[seq_i].hz);
+    tone(seq[seq_i].hz, step_pct(&seq[seq_i]));
     step_end = t + seq[seq_i].ms;
 }
 

@@ -30,7 +30,7 @@ pico_sdk_init()
 #   so the image gets MINOR = MINOR * 100 + PATCH (12.1.3 -> 12, 103): newer still always compares higher.
 set(BC250_FW_MAJOR 12)
 set(BC250_FW_MINOR 0)
-set(BC250_FW_PATCH 1)
+set(BC250_FW_PATCH 2)
 if(BC250_FW_PATCH GREATER 99 OR BC250_FW_MINOR GREATER 654)
     message(FATAL_ERROR "BC250_FW_PATCH must be 0-99 and BC250_FW_MINOR 0-654")
 endif()
