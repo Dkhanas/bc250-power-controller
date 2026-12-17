@@ -345,7 +345,7 @@ static uint32_t status_logged_at;
 
 static void print_status(void) {
     uint32_t t = now_ms();
-    char b[200] = "bt off";
+    char b[360] = "bt off";
     if (cyw43_ok) bt_health_status(t, b, sizeof(b));
     printf("bc250: status up=%lus state=%s psu=%d usb=%d vbus=%d | %s\n", (unsigned long)(t / 1000),
            state_name[state], gpio_get(PIN_PSU), usb_allowed(), vbus_present, b);

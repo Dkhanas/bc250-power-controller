@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.1.1.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.1.2.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -675,3 +675,13 @@ SteamOS couldn't reach the Pico during play (Wi-Fi is normally off then).
 A firmware file has two info blocks, each with a trial flag: one at the start, one (with the hash) at the end. When a
 firmware is kept, the bootrom clears the flag in the last one only. `prev_scan()` in `src/ota.c` read the first one, so
 every previous firmware looked as if it had never been kept. It now follows the blocks to the last one.
+
+### Longer Bluetooth LE timeout, signal in the log (v12.1.2)
+Seen on the real build (17 Dec 2026, v12.1.1): after 47 min of play the Xbox controller dropped twice within 90 s, reason
+0x08 (connection timeout), signal about -79 dBm instead of -60. BTstack's default link timeout is only 720 ms.
+- The Pico now asks for **4 s** (`BT_LE_LINK_TIMEOUT_MS`). If the controller sets a shorter one after connecting, the Pico
+  asks again (at most twice per connection). Log: `BLE link up with ... (timeout 4000 ms)`, `BLE link settings now: ...`.
+- The last buttons and sticks stay held during a gap. DualSense, DS4 and Switch Pro (Classic Bluetooth) are unchanged.
+- The signal is measured every 5 s (`BT_LE_RSSI_PERIOD_MS`). On a drop: `BLE link ... lost (controller not heard any
+  more): signal last -82 dBm, weakest -88 dBm, battery 40 %, timeout 4000 ms` (also kept in flash). The status line has
+  `signal=-60dBm(weakest -71)`.

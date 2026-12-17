@@ -190,15 +190,17 @@ need_port() {
     echo "while no controller is connected. If one just connected or dropped, try again in a few seconds."
     exit 1
 }
-send() {   # send a command, then show what the Pico answered (the last new lines of the log)
+send() {   # send a command, then show what the Pico answered
     need_port
-    stty -F "$P" raw -echo 2>/dev/null || true
-    local before after
-    before=$(timeout 1 cat "$P" 2>/dev/null | wc -l)
-    printf '%s\n' "$*" > "$P"
-    sleep 0.5
-    after=$(timeout 1 cat "$P" 2>/dev/null)
-    echo "$after" | tail -n +"$((before + 1))" | grep -v 'log port opened' | tail -n "${LINES_OUT:-5}"
+    # One open for everything: each open makes the Pico send its whole log and the help lines, so read those away first
+    exec 3<>"$P" || exit 1
+    stty raw -echo <&3 2>/dev/null || true
+    timeout 0.8 cat <&3 >/dev/null 2>&1
+    printf '%s\n' "$*" >&3
+    local out
+    out=$(timeout 0.8 cat <&3 2>/dev/null | tr -d '\r')
+    exec 3>&-
+    if [ -n "$out" ]; then echo "$out" | tail -n "${LINES_OUT:-5}"; else echo "Sent (no answer in the log)."; fi
 }
 case "${1:-}" in
     log)        need_port; stty -F "$P" raw -echo 2>/dev/null || true; exec cat "$P" ;;

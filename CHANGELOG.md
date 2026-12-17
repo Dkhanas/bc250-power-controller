@@ -15,6 +15,13 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - `steamos/install.sh` makes SteamOS **start about 3 s faster**: it skips `systemd-udev-settle` and lets the GPU governor
   wait for the GPU. `bc250 check` shows whether it's set; `remove` undoes it.
 - `/dev/bc250` is now found by the port's name, so it also works while a controller is connected (firmware v12.1+).
+- Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
+
+## v12.1.2 — 2026-12-17
+- **Xbox controller (Bluetooth LE) no longer drops on short signal gaps:** the link now counts as lost after 4 s without
+  a signal instead of 0.72 s. During a gap the last buttons and sticks stay as they were. Not tested on real hardware yet.
+- The log shows why a controller dropped: signal strength (last / weakest), battery and the timeout in use.
+  `bc250 status` shows the current signal of Xbox controllers. Around -60 dBm is good, below about -80 dBm is weak.
 
 ## v12.1.1 — 2026-12-17
 - **Fixed: "Can't go back to vX: the previous firmware never started properly"** showed after every update, even when the

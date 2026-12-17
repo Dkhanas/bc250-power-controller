@@ -322,6 +322,8 @@ static void p_on_init_complete(void) {
     // Paired controllers are kept in flash; they reconnect when you press their PS/Xbox/Home button.
     // Scanning stays on, but controllers in pairing mode are only taken while the pairing window
     // is open (v7; v9: double-click the case button); bonded BLE pads need scanning to reconnect.
+    // v12.1.2: BTstack's defaults, except the link timeout (0.72 s there)
+    gap_set_connection_parameters(0x0060, 0x0030, 0x0008, 0x0018, 4, BT_LE_LINK_TIMEOUT_MS / 10, 0, 0);
     uni_bt_list_keys_unsafe();
     uni_bt_start_scanning_and_autoconnect_unsafe();
 }
@@ -769,6 +771,88 @@ static const char* rec_reason = "";
 
 static uint32_t ms_now(void) { return to_ms_since_boot(get_absolute_time()); }
 
+// ---- v12.1.2: Bluetooth LE links (Xbox): longer timeout + signal strength
+// A link counts as lost when nothing is heard for the "supervision timeout". BTstack's default is only 720 ms, so a
+// short gap in the signal dropped the controller for 4-10 s (seen 17 Dec 2026, reason 0x08). We ask for
+// BT_LE_LINK_TIMEOUT_MS instead, and once more if the controller has set a shorter one itself.
+typedef struct {
+    hci_con_handle_t h;        // HCI_CON_HANDLE_INVALID = free
+    bd_addr_t addr;
+    uint16_t interval, latency, timeout;   // units: 1.25 ms, events, 10 ms
+    uint8_t asked;             // how often we asked for the longer timeout
+    int8_t rssi, rssi_min;     // dBm, 0 = not measured yet
+    uint32_t changed_at;
+    int bat;                   // last battery level in %, -1 = unknown
+} le_link_t;
+static le_link_t lel[MAX_PADS] = {[0 ... MAX_PADS - 1] = {.h = HCI_CON_HANDLE_INVALID}};
+
+static le_link_t* lel_find(hci_con_handle_t h) {
+    for (int i = 0; i < MAX_PADS; i++)
+        if (lel[i].h == h) return &lel[i];
+    return NULL;
+}
+
+static void lel_clear(void) {
+    for (int i = 0; i < MAX_PADS; i++) lel[i].h = HCI_CON_HANDLE_INVALID;
+}
+
+static void lel_set(le_link_t* l, uint16_t interval, uint16_t latency, uint16_t timeout) {
+    l->interval = interval;
+    l->latency = latency;
+    l->timeout = timeout;
+    l->changed_at = ms_now();
+}
+
+static void lel_up(hci_con_handle_t h, const bd_addr_t addr, uint16_t interval, uint16_t latency, uint16_t timeout) {
+    le_link_t* l = lel_find(h);
+    if (!l) l = lel_find(HCI_CON_HANDLE_INVALID);
+    if (!l) return;
+    memset(l, 0, sizeof(*l));
+    l->h = h;
+    l->bat = -1;
+    bd_addr_copy(l->addr, addr);
+    lel_set(l, interval, latency, timeout);
+}
+
+static void lel_down(hci_con_handle_t h, uint8_t reason) {
+    if (h == HCI_CON_HANDLE_INVALID) return;
+    le_link_t* l = lel_find(h);
+    if (!l) return;
+    char bat[16] = "unknown";
+    if (l->bat >= 0) snprintf(bat, sizeof(bat), "%d %%", l->bat);
+    logi("bc250: BLE link %s %s: signal last %d dBm, weakest %d dBm, battery %s, timeout %u ms\n", bd_addr_to_str(l->addr),
+         reason == ERROR_CODE_CONNECTION_TIMEOUT ? "lost (controller not heard any more)" : "ended", l->rssi, l->rssi_min,
+         bat, l->timeout * 10u);
+    l->h = HCI_CON_HANDLE_INVALID;
+}
+
+static void lel_task(uint32_t t) {
+    static uint32_t last;
+    if (t - last < BT_LE_RSSI_PERIOD_MS) return;
+    // Keep clear of the health ping: only one HCI command can be on its way, and a ping that can't be sent counts as
+    // a miss (three misses restart Bluetooth).
+    if (h_waiting || t - h_last_try < 2000 || t - h_last_try > BT_HEALTH_PERIOD_MS - 2000) return;
+    last = t;
+    for (int i = 0; i < MAX_PADS; i++) {
+        le_link_t* l = &lel[i];
+        if (l->h == HCI_CON_HANDLE_INVALID || l->h == h_le_pending) continue;   // not while it is still being set up
+        for (int s = 0; s < MAX_PADS; s++)
+            if (pads[s].used && pads[s].battery && bd_addr_cmp(pads[s].mac, l->addr) == 0) {
+                int p = ((int)pads[s].battery - 1) * 100 / 250;
+                l->bat = p > 100 ? 100 : p;
+            }
+        // the controller asked for a shorter timeout after connecting: ask for ours (at most twice per link)
+        if (l->timeout < BT_LE_LINK_TIMEOUT_MS / 10 && l->asked < 2 && t - l->changed_at >= 3000 && l->interval &&
+            (1u + l->latency) * l->interval * 5u / 2u < BT_LE_LINK_TIMEOUT_MS) {
+            l->asked++;
+            l->changed_at = t;
+            gap_update_connection_parameters(l->h, l->interval, l->interval, l->latency, BT_LE_LINK_TIMEOUT_MS / 10);
+            continue;   // signal next time
+        }
+        gap_read_rssi(l->h);
+    }
+}
+
 static void health_hci_handler(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size) {
     ARG_UNUSED(channel);
     ARG_UNUSED(size);
@@ -802,6 +886,21 @@ static void health_hci_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             break;
         }
         case HCI_EVENT_LE_META:   // v10: Bluetooth LE controllers (Xbox) connect this way
+            if (hci_event_le_meta_get_subevent_code(packet) == HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE) {   // v12.1.2
+                le_link_t* l = lel_find(hci_subevent_le_connection_update_complete_get_connection_handle(packet));
+                uint8_t st = hci_subevent_le_connection_update_complete_get_status(packet);
+                if (!l || l->h == HCI_CON_HANDLE_INVALID) break;
+                if (st) {
+                    logi("bc250: BLE link settings not changed, status 0x%02x\n", st);
+                    break;
+                }
+                lel_set(l, hci_subevent_le_connection_update_complete_get_conn_interval(packet),
+                        hci_subevent_le_connection_update_complete_get_conn_latency(packet),
+                        hci_subevent_le_connection_update_complete_get_supervision_timeout(packet));
+                logi("bc250: BLE link settings now: every %u.%02u ms, latency %u, timeout %u ms\n", l->interval * 5u / 4u,
+                     l->interval * 125u % 100u, l->latency, l->timeout * 10u);
+                break;
+            }
             if (hci_event_le_meta_get_subevent_code(packet) != HCI_SUBEVENT_LE_CONNECTION_COMPLETE) break;
             hci_subevent_le_connection_complete_get_peer_address(packet, a);
             h_conn_events++;
@@ -813,11 +912,25 @@ static void health_hci_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                 h_le_pending = hci_subevent_le_connection_complete_get_connection_handle(packet);
                 h_acl_pending = true;
                 h_acl_up_at = ms_now();
-                logi("bc250: BLE link up with %s\n", bd_addr_to_str(a));
+                lel_up(h_le_pending, a, hci_subevent_le_connection_complete_get_conn_interval(packet),
+                       hci_subevent_le_connection_complete_get_conn_latency(packet),
+                       hci_subevent_le_connection_complete_get_supervision_timeout(packet));
+                logi("bc250: BLE link up with %s (timeout %u ms)\n", bd_addr_to_str(a),
+                     hci_subevent_le_connection_complete_get_supervision_timeout(packet) * 10u);
             }
             break;
+        case GAP_EVENT_RSSI_MEASUREMENT: {   // v12.1.2
+            hci_con_handle_t h = gap_event_rssi_measurement_get_con_handle(packet);
+            le_link_t* l = h == HCI_CON_HANDLE_INVALID ? NULL : lel_find(h);
+            int8_t r = (int8_t)gap_event_rssi_measurement_get_rssi(packet);
+            if (!l || r >= 20) break;   // 127 = not available
+            l->rssi = r;
+            if (!l->rssi_min || r < l->rssi_min) l->rssi_min = r;
+            break;
+        }
         case HCI_EVENT_DISCONNECTION_COMPLETE: {
             hci_con_handle_t h = hci_event_disconnection_complete_get_connection_handle(packet);
+            lel_down(h, hci_event_disconnection_complete_get_reason(packet));
             logi("bc250: BT link closed, reason 0x%02x\n", hci_event_disconnection_complete_get_reason(packet));
             if (h_acl_pending) h_conn_failed++;   // dropped before the controller became ready
             h_acl_pending = false;
@@ -851,6 +964,7 @@ static void health_reset_counters(uint32_t t) {
     h_le_pending = HCI_CON_HANDLE_INVALID;
     h_le_fails = 0;
     h_win_start = 0;
+    lel_clear();
 }
 
 bool bt_restarting(void) { return rec != REC_IDLE; }
@@ -971,6 +1085,7 @@ bool bt_health_task(uint32_t t) {
     h_not_ready_since = 0;
     if (!h_last_ok) h_last_ok = t;
     kb_task(t);   // v6: put back pairing keys Bluepad32 deleted
+    lel_task(t);   // v12.1.2
 
     // ---- ping answers
     if (h_waiting) {
@@ -1061,6 +1176,11 @@ void bt_health_status(uint32_t t, char* buf, int len) {
              h_last_ok ? (unsigned long)((t - h_last_ok) / 1000) : 0ul, (unsigned long)h_conn_events,
              (unsigned long)h_conn_failed, (unsigned long)rec_ok_total, (unsigned long)rec_total,
              (unsigned long)kb_restores, bt_gave_up ? " GAVE-UP" : "", n);
+    for (int i = 0; i < MAX_PADS; i++) {   // v12.1.2
+        int k = (int)strlen(buf);
+        if (lel[i].h != HCI_CON_HANDLE_INVALID && lel[i].rssi && k < len - 1)
+            snprintf(buf + k, (size_t)(len - k), " signal=%ddBm(weakest %d)", lel[i].rssi, lel[i].rssi_min);
+    }
 }
 
 void bt_health_info(uint32_t t, bt_health_t* h) {
