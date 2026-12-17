@@ -18,6 +18,7 @@ touch it. So it's a one-time step; run the same command again to update it.
 | **`bc250` command** | Shortcuts for the log port, see below. | `/etc/bc250/bc250` (on PATH via `~/.bashrc`) |
 | **SSH keep-awake** | While an SSH session is open, tells the Pico "busy" every minute, so *Turn off when not used* (firmware v11) doesn't shut the console down under you. | `/etc/bc250/bc250-busy.sh`, `/etc/systemd/system/bc250-busy.service` |
 | **Monitor** | Logs temperatures, fans, GPU clock and power every 5 s, and memory/disk stalls, swap and GPU clock every second, so stutters and fan noise can be traced afterwards (`bc250 report`, `bc250 stutters`). Replaces the older per-user `bc250-thermal-log` logger and keeps its CSV format. | `/etc/bc250/bc250-monitor.py`, `/etc/systemd/system/bc250-monitor.service`, logs in `~/bc250-logs` |
+| **Faster startup** | Saves about 3 s. Skips `systemd-udev-settle` (the toolkit's CU service pulls it in and it held up the boot for ~6 s) and lets the GPU governor wait for the GPU instead of crashing and retrying after 5 s. The boot animation is mostly replaced by a short black screen. | `systemd-udev-settle` masked, `/etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf` |
 
 ## Full BC-250 setup: `bc250-steamos-setup.sh`
 The script for the whole board lives here too: Preview channel, AIC8800D80 Wi-Fi/BT driver, GPU governor,

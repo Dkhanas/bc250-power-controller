@@ -17,6 +17,9 @@
 #   5. Monitor: temps, fans, GPU clock (5 s) and memory/disk stalls, swap, GPU clock dips (1 s) -> ~/bc250-logs
 #      (`bc250 temps`, `bc250 report`, `bc250 stutters`):
 #      /etc/bc250/bc250-monitor.py + /etc/systemd/system/bc250-monitor.service
+#   6. Faster startup (~3 s): systemd-udev-settle masked (the toolkit's CU service pulls it in, it holds up the boot
+#      for ~6 s), and the GPU governor waits for the GPU instead of crashing and retrying after 5 s:
+#      /etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf
 set -e
 ACTION="${1:-install}"
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
@@ -33,6 +36,9 @@ OLD_SUSPEND_DROPIN=/etc/systemd/system/systemd-suspend.service.d/poweroff.conf  
 UDEV_RULE=/etc/udev/rules.d/70-bc250.rules
 UNIT=/etc/systemd/system/bc250-busy.service
 MON_UNIT=/etc/systemd/system/bc250-monitor.service
+SETTLE=systemd-udev-settle.service
+GOV_DROPIN_DIR=/etc/systemd/system/cyan-skillfish-governor-smu.service.d
+GOV_DROPIN="$GOV_DROPIN_DIR/bc250-boot.conf"
 OLD_THERMAL_UNIT=bc250-thermal-log.service   # older per-user thermal logger, replaced by the monitor
 BASHRC="$USER_HOME/.bashrc"
 PATH_LINE='[ -d /etc/bc250 ] && case ":$PATH:" in *:/etc/bc250:*) ;; *) PATH="$PATH:/etc/bc250" ;; esac   # bc250 power controller'
@@ -74,12 +80,19 @@ do_check() {
     else
         bad "monitor not running (journalctl -u bc250-monitor -n 20)"
     fi
+    if [ "$(systemctl is-enabled "$SETTLE" 2>/dev/null || true)" = masked ] && [ -f "$GOV_DROPIN" ]; then
+        ok "faster startup set (udev-settle skipped, GPU governor waits for the GPU)"
+    else
+        bad "faster startup not set (re-run the installer)"
+    fi
     info "kernel $(uname -r)"
 }
 
 # ------------------------------------------------------------------ remove
 do_remove() {
     systemctl disable --now bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1 || true
+    systemctl unmask "$SETTLE" >/dev/null 2>&1 || true
+    rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
     rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" "$OLD_SUSPEND_DROPIN" /etc/bc250-busy.sh \
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
     rmdir "$D" /etc/systemd/system/systemd-suspend.service.d 2>/dev/null || true
@@ -696,6 +709,26 @@ EOF
         pkill -u "$USER_NAME" -f 'bc250-thermal.py log' 2>/dev/null || true
         rm -rf "$USER_HOME/.local/share/bc250-thermal"
         info "old thermal logger ($OLD_THERMAL_UNIT) replaced by the monitor"
+    fi
+
+    # 6. faster startup. Both parts belong together: without the settle wait the governor starts before the GPU is
+    #    ready. Masking (not editing the toolkit's unit) also holds when the toolkit writes its unit again; its CU
+    #    service waits for the GPU by itself. Takes effect at the next start.
+    systemctl mask "$SETTLE" >/dev/null 2>&1 || true
+    mkdir -p "$GOV_DROPIN_DIR"
+    cat > "$GOV_DROPIN" <<'EOF'
+# BC-250 faster startup: wait for the GPU (up to 10 s), retry after 1 s. Installed by steamos/install.sh.
+[Unit]
+StartLimitIntervalSec=0
+
+[Service]
+ExecStartPre=/usr/bin/bash -c 'for _ in {1..100}; do compgen -G "/dev/dri/renderD*" >/dev/null && exit 0; sleep 0.1; done; exit 0'
+RestartSec=1
+EOF
+    # the same fix made by hand earlier (override.conf): drop it only if it holds nothing else
+    if [ -f "$GOV_DROPIN_DIR/override.conf" ] &&
+       cmp -s <(grep -vE '^(#|$)' "$GOV_DROPIN") <(grep -vE '^(#|$)' "$GOV_DROPIN_DIR/override.conf"); then
+        rm -f "$GOV_DROPIN_DIR/override.conf"
     fi
 
     systemctl daemon-reload

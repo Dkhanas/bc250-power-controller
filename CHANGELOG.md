@@ -12,6 +12,8 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - `bc250-steamos-setup.sh` (full BC-250 SteamOS setup / after-update script) moved into `steamos/`. It uses the
   `install.sh` next to it and no longer saves a copy to `~/bc250-backup` (removes the old one). Run it from a clone
   of this repo on the BC-250.
+- `steamos/install.sh` makes SteamOS **start about 3 s faster**: it skips `systemd-udev-settle` and lets the GPU governor
+  wait for the GPU. `bc250 check` shows whether it's set; `remove` undoes it.
 
 ## v12.0.3 — 2026-12-17
 - **New power-on sound:** one clean beep (0.25 s), however the console is started. It replaces the two-note chime of v12.0.2.
