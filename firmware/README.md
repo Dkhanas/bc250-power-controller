@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.0.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.0.3.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -578,7 +578,7 @@ found. Three tries, the middle one counts. Log: `buzzer: found on GP18 (the pin 
 
 | Event | Sound |
 |---|---|
-| Power on (button, controller, page or Home Assistant) | soft two-note rising chime, fades in and rings out (~0.45 s, v12.0.2) |
+| Power on (button, controller, page or Home Assistant) | one clean beep (250 ms, v12.0.3) |
 | Click → shutdown key sent (also a second click while shutting down) | short falling chirp |
 | Click ignored (still booting, or USB not connected so the key can't be sent) | one low short buzz |
 | Pairing window opens (double click, page, Home Assistant or log port) | two short beeps |

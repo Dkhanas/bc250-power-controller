@@ -19,13 +19,9 @@ typedef struct {
     uint8_t vol;
 } step_t;
 
-// Power on (v12.0.2): a soft two-note rising chime - fades in, steps up a fifth (D7 -> A7, both near the piezo's
-// loud range), then rings out over ~0.3 s. Fades are done with the pulse width (narrower = quieter).
-static const step_t s_power_on[] = {
-    {2349, 8, 25},  {2349, 8, 55},  {2349, 70, 100}, {2349, 10, 60},
-    {3520, 8, 70},  {3520, 110, 100},
-    {3520, 40, 80}, {3520, 40, 62}, {3520, 40, 46}, {3520, 40, 32}, {3520, 40, 20}, {3520, 40, 10}, {3520, 30, 4},
-};
+// Power on (v12.0.3): one clean beep at constant volume (E7). Replaces the v12.0.2 chime: fading with the pulse
+// width also changed the timbre, which sounded odd on the piezo.
+static const step_t s_power_on[] = {{2637, 250}};
 static const step_t s_shutdown[] = {{3400, 45}, {2700, 45}, {2000, 70}};
 static const step_t s_ignored[] = {{1200, 120}};
 static const step_t s_pair_open[] = {{3000, 80}, {0, 80}, {3000, 80}};
