@@ -50,8 +50,8 @@ per-version "vN changes" section).
 - **Bluetooth → USB pipeline:** `bt_bridge.c` (Bluepad32 platform: pairing window, wake events, pairing-key guard,
   BT self-repair) writes per-controller slots in `pads.c`; `usb_device.c` reads them and presents a USB identity
   (idle / Xbox 360 via `usb_xinput.c` / raw DS4 / DualSense / Switch Pro passthrough), building descriptors per
-  controller group and re-plugging USB whenever the set of controllers changes. With no controller, USB exposes a
-  CDC log port (`log.c`: 16 KB RAM log that survives a soft reset, plus single-letter commands).
+  controller group and re-plugging USB whenever the set of controllers changes. Every identity also has a
+  CDC log port (before v12.1 only with no controller; `logport idle` restores that) (`log.c`: 16 KB RAM log that survives a soft reset, plus single-letter commands).
 - **Network:** `net.c` (Wi-Fi modes, HTTP server for the phone page, MQTT/Home Assistant, firmware upload),
   `dhcpd.c` / `dnsd.c` (captive portal for the `BC250-setup` AP), `settings.c` (Wi-Fi / MQTT / PIN etc. in flash).
 - **OTA:** `ota.c` + `partition_table.json` – A/B slots, new image boots "on trial" (TBYB) and is kept only once BT is

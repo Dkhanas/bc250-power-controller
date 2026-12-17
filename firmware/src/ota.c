@@ -470,25 +470,54 @@ static void prev_scan(void) {
     for (int i = 0; i < words; i++)
         if (w[i] == PICOBIN_BLOCK_MARKER_START) { at = i; break; }
     if (at < 0) return;   // empty / erased slot
+    // v12.1.1: follow the block loop and judge by its LAST image block, as the bootrom does. Our images have two: one
+    // at the start and the hashed one at the end. Only the last one's trial flag is cleared when a firmware is kept;
+    // up to v12.1.0 the first one was read here, so "go back" always said "never started properly".
     bool exe = false, ver = false;
-    int end = at + (int)(PICOBIN_MAX_IMAGE_DEF_BLOCK_SIZE / 4);
-    for (int i = at + 1; i < end && i < words - 1;) {
-        uint32_t h = w[i];
-        uint8_t t = (uint8_t)h;
-        uint32_t sz = (t & 0x80) ? ((h >> 8) & 0xffffu) : ((h >> 8) & 0xffu);
-        if (t == PICOBIN_BLOCK_ITEM_2BS_LAST || !sz) break;
-        if (t == PICOBIN_BLOCK_ITEM_1BS_IMAGE_TYPE) {
-            uint16_t f = (uint16_t)(h >> 16);
-            exe = (f & PICOBIN_IMAGE_TYPE_IMAGE_TYPE_BITS) == PICOBIN_IMAGE_TYPE_IMAGE_TYPE_EXE &&
-                  ((f & PICOBIN_IMAGE_TYPE_EXE_CPU_BITS) >> PICOBIN_IMAGE_TYPE_EXE_CPU_LSB) == PICOBIN_IMAGE_TYPE_EXE_CPU_ARM &&
-                  ((f & PICOBIN_IMAGE_TYPE_EXE_CHIP_BITS) >> PICOBIN_IMAGE_TYPE_EXE_CHIP_LSB) == PICOBIN_IMAGE_TYPE_EXE_CHIP_RP2350;
-            prev.trial = (f & PICOBIN_IMAGE_TYPE_EXE_TBYB_BITS) != 0;   // never kept: the bootrom won't start it
-        } else if (t == PICOBIN_BLOCK_ITEM_1BS_VERSION && sz >= 2) {
-            prev.minor = (uint16_t)(w[i + 1] & 0xffffu);
-            prev.major = (uint16_t)(w[i + 1] >> 16);
-            ver = true;
+    const int total = (int)(prev.size / 4);
+    int b = at;
+    for (int hops = 0; hops < 8; hops++) {
+        if (b < 0 || b >= total - 4 || w[b] != PICOBIN_BLOCK_MARKER_START) return;   // damaged
+        bool b_exe = false, b_trial = false, b_ver = false;
+        uint16_t major = 0, minor = 0;
+        int32_t link = 0;
+        bool closed = false;
+        int end = b + (int)(PICOBIN_MAX_BLOCK_SIZE / 4);
+        if (end > total - 3) end = total - 3;
+        for (int i = b + 1; i < end;) {
+            uint32_t h = w[i];
+            uint8_t t = (uint8_t)h;
+            uint32_t sz = (t & 0x80) ? ((h >> 8) & 0xffffu) : ((h >> 8) & 0xffu);
+            if (t == PICOBIN_BLOCK_ITEM_2BS_LAST) {
+                link = (int32_t)w[i + 1];   // bytes from this block to the next one
+                closed = w[i + 2] == PICOBIN_BLOCK_MARKER_END;
+                break;
+            }
+            if (!sz) break;
+            if (t == PICOBIN_BLOCK_ITEM_1BS_IMAGE_TYPE) {
+                uint16_t f = (uint16_t)(h >> 16);
+                b_exe = (f & PICOBIN_IMAGE_TYPE_IMAGE_TYPE_BITS) == PICOBIN_IMAGE_TYPE_IMAGE_TYPE_EXE &&
+                        ((f & PICOBIN_IMAGE_TYPE_EXE_CPU_BITS) >> PICOBIN_IMAGE_TYPE_EXE_CPU_LSB) == PICOBIN_IMAGE_TYPE_EXE_CPU_ARM &&
+                        ((f & PICOBIN_IMAGE_TYPE_EXE_CHIP_BITS) >> PICOBIN_IMAGE_TYPE_EXE_CHIP_LSB) == PICOBIN_IMAGE_TYPE_EXE_CHIP_RP2350;
+                b_trial = (f & PICOBIN_IMAGE_TYPE_EXE_TBYB_BITS) != 0;   // never kept: the bootrom won't start it
+            } else if (t == PICOBIN_BLOCK_ITEM_1BS_VERSION && sz >= 2) {
+                minor = (uint16_t)(w[i + 1] & 0xffffu);
+                major = (uint16_t)(w[i + 1] >> 16);
+                b_ver = true;
+            }
+            i += (int)sz;
         }
-        i += (int)sz;
+        if (!closed) return;   // damaged
+        if (b_exe) {
+            exe = true;
+            prev.trial = b_trial;
+            ver = b_ver;
+            prev.major = major;
+            prev.minor = minor;
+        }
+        if (!link || (link & 3)) break;
+        b += link / 4;
+        if (b == at) break;   // back at the first block: done
     }
     if (!exe || !ver || !find_in(s, prev.size, ota_marker)) return;
     char ha[24];   // built at run time, so this firmware's own text doesn't contain it

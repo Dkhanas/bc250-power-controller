@@ -690,7 +690,7 @@ static void app_tick(uint32_t t) {
         status_logged_at = t;
         print_status();
     }
-    log_task();   // USB serial log port (idle identity only)
+    log_task();   // USB serial log port
     log_keep_task(t);   // v11: important lines -> flash (rate-limited)
     if (cyw43_ok) {
         net_requests();

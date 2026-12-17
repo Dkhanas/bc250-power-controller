@@ -35,7 +35,7 @@ Run it as `deck`, not with sudo. Data it makes on the board (the built governor 
 `~/bc250-backup`.
 
 ## The `bc250` command
-Works while **no controller is connected** (that's when the Pico has its log port). Open a new terminal after installing.
+Works any time with firmware v12.1 or newer (before: only while no controller is connected). Open a new terminal after installing.
 ```
 bc250 log              the Pico's log, then new lines live (Ctrl+C to stop)
 bc250 status           one status line
@@ -69,11 +69,11 @@ Removing takes out the power-key setup (so the case button stops shutting down) 
 froze the board. It only removes its own files.
 
 ## SSH keep-awake: how it reaches the Pico
-- **USB log port** (`/dev/bc250`): sends `busy`. The port only exists while no controller is connected.
+- **USB log port** (`/dev/bc250`): sends `busy`. Before firmware v12.1 the port only exists while no controller is connected.
 - Otherwise **Wi-Fi**: `http://bc250.local/api/busy`. Only works if the Pico's Wi-Fi is on while the console runs
   (Settings → "Wi-Fi is on" = Always, or "Only when I turn it on" while it's on). In the default "Only while the
   console is off" Wi-Fi is off during use.
-- So the one gap: a controller connected **and** Wi-Fi off. Then the Pico doesn't hear from it; the controller still
+- So the one gap, with firmware before v12.1: a controller connected **and** Wi-Fi off. Then the Pico doesn't hear from it; the controller still
   rumbles a minute before the shutdown, and touching it keeps the console on.
 - SSH sessions are detected as established connections to port 22 (`ss`), checked every 60 s.
 

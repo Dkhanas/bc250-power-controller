@@ -37,7 +37,7 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 
 ## Quick start
 
-1. **Flash (once, over USB):** hold BOOTSEL on the Pico, plug it into a PC, copy `firmware/release/bc250_power_v12.0.3.uf2`
+1. **Flash (once, over USB):** hold BOOTSEL on the Pico, plug it into a PC, copy `firmware/release/bc250_power_v12.1.1.uf2`
    onto the `RP2350` drive and leave it plugged in for 10 s (from v12 one file for everyone: Home Assistant and the
    optional buzzer are switched on in Settings).
    Later versions: from the phone page, Settings → Firmware (see [`firmware/README.md`](firmware/README.md#flash-it)).
@@ -72,7 +72,8 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
   already lost its key, re-pair it once.
 - **Bluetooth repair takes a moment:** when Bluetooth is stuck, the Pico notices within about 30 s and restarts
   only Bluetooth, which takes a few more seconds. Until then, PS doesn't reconnect.
-- **The log port only exists while no controller is connected**, so controller identities stay exact.
+- **The log port stays open with controllers connected from v12.1** (not tested on real hardware yet). If a controller
+  acts up, `bc250 send logport idle` goes back to "only while no controller is connected".
 - **PCB v12 was checked with KiCad DRC, not built yet.** Everything except the ATX header was tested on a built v8 board;
   v12's ATX pin order matches what was measured there with the real PSU cable.
   Check the first board with a multimeter before connecting the PSU (see [`pcb/README.md`](pcb/README.md)).

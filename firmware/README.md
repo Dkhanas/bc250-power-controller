@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.0.3.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.1.1.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -106,7 +106,7 @@ All timings, pins, LED brightness and the controller limit are in `src/config.h`
 ## Log (troubleshooting)
 Everything the firmware does goes into a 16 KB RAM log that survives a Pico self-restart (cleared when the PSU is
 unplugged). **Don't unplug the PSU before reading it** when something went wrong.
-- **On the BC-250** (while no controller is connected), in Konsole: `sudo cat /dev/ttyACM0` prints the log, then
+- **On the BC-250** (up to v12.0 only while no controller is connected), in Konsole: `sudo cat /dev/ttyACM0` prints the log, then
   new lines live (Ctrl+C to stop). Commands: `echo s | sudo tee /dev/ttyACM0` (status line),
   `p` (open pairing window), `r` (restart Bluetooth), `c` (clear log), `h` (help). From v10 they work on their own;
   up to v9 only while `sudo cat /dev/ttyACM0` runs in a second window.
@@ -309,10 +309,10 @@ Switch Pro / 8BitDo don't report battery to the Pico. **Xbox (v11):** shows a le
 - plus "charging" or "USB powered" (the controller only reports those four steps; for the summary and Home Assistant
 they count as 100 / 70 / 40 / 10 %). Critical triggers the low-battery warning too.
 
-### Also possible from the BC-250 (log port, no controller connected)
+### Also possible from the BC-250 (log port; up to v12.0 only while no controller is connected)
 `echo 'wifi NETWORK|PASSWORD' | sudo tee /dev/ttyACM0`, `wifi on` (turn on now, 30 min),
 `wifi request` / `wifi whileoff` / `wifi always` / `wifi off` (the mode), `wifi setup` (forget the network, start `BC250-setup`), `mqtt HOST[:PORT] [USER|PASSWORD]`, `mqtt on` / `mqtt off` (v12: off keeps the broker),
-`sound normal|quiet|off`, `beep`, `buzzer` / `buzzer on` / `buzzer auto` (v12), `pin 1234`, `pin off`, `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
+`sound normal|quiet|off`, `beep`, `buzzer` / `buzzer on` / `buzzer auto` (v12), `pin 1234`, `pin off`, `logport always|idle` (v12.1), `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
 
 ### Notes
 - **Wi-Fi and Bluetooth share one radio chip.** If controllers lag with "Always", use "Only while the console is off".
@@ -657,3 +657,21 @@ slot. So a page update is kept at once. A firmware that crashes at start-up stil
 trial watchdog, seen with v11 → v12); one that starts but whose Bluetooth doesn't work is not rolled back. Also the
 firmware page says "the previous firmware never started properly" for a slot that ran fine (the image's try-before-
 you-buy flag is read as "never kept"), which blocks "Go back".
+
+## v12.1 changes (17 Dec 2026) - log port open with controllers connected
+Not tested on real hardware yet. Up to v12.0 the USB log port was only there while no controller was connected, so
+SteamOS couldn't reach the Pico during play (Wi-Fi is normally off then).
+- **Every USB identity now has the log port** (Xbox 360, DualShock 4, DualSense, Switch Pro). It comes after the
+  controllers, so their interfaces, endpoints, reports and USB IDs are the same as before. What does change: two more
+  interfaces, and the device class is "composite" (EF/02/01) instead of 00.
+- **If a controller acts up:** `logport idle` = port only while no controller is connected (as before), `logport always`
+  = default. Saved; takes effect at once (USB re-plugs). With `idle`, switch the controller off to reach the port again.
+- A controller joining or leaving still re-plugs USB (~0.5 s), which closes the port for that moment.
+- On the BC-250, re-run `steamos/install.sh` once: the old rule for `/dev/bc250` only knew the Pico's own USB IDs.
+- Log: `USB now presents: 1 x DualSense + log port`.
+- The setting uses one of the spare bytes of the v12 settings, so everything saved stays.
+
+### Fix (v12.1.1): "Can't go back ... never started properly" after every update
+A firmware file has two info blocks, each with a trial flag: one at the start, one (with the hash) at the end. When a
+firmware is kept, the bootrom clears the flag in the last one only. `prev_scan()` in `src/ota.c` read the first one, so
+every previous firmware looked as if it had never been kept. It now follows the blocks to the last one.

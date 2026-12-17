@@ -5,6 +5,7 @@
 
 #include "config.h"
 
+// v12.1: every personality also has the log port (CDC serial), unless `logport idle` is set: then only USB_P_IDLE.
 typedef enum {
     USB_P_IDLE,     // no controller: only the HID power key
     USB_P_XBOX,     // one Xbox 360 pad per controller + HID power key (mixed / other controllers)

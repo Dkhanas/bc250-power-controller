@@ -62,7 +62,7 @@ do_check() {
     elif ls /dev/serial/by-id/usb-Raspberry_Pi_BC-250_Power_Controller* >/dev/null 2>&1; then
         bad "Pico log port is there but not at /dev/bc250 (re-run the installer)"
     else
-        info "Pico log port not there right now (normal while a controller is connected)"
+        info "Pico log port not there right now (normal while a controller is connected, with firmware before v12.1)"
     fi
     if [ -x "$D/bc250" ]; then ok "bc250 command installed"; else bad "bc250 command missing"; fi
     if grep -qF '# bc250 power controller' "$BASHRC" 2>/dev/null; then
@@ -154,7 +154,9 @@ PYEOF
     # 2. log port: /dev/bc250, usable by the user without sudo
     cat > "$UDEV_RULE" <<EOF
 # BC-250 power controller (Pico) log port. Installed by steamos/install.sh.
-SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", ATTRS{idProduct}=="10bc", SYMLINK+="bc250", OWNER="$USER_NAME", MODE="0660"
+# Matched by the port's own name, not the USB IDs: with a controller connected (firmware v12.1+) the Pico has that
+# controller's IDs. ModemManager must not send modem commands to it.
+SUBSYSTEM=="tty", ATTRS{interface}=="BC-250 Power Controller log", SYMLINK+="bc250", OWNER="$USER_NAME", MODE="0660", ENV{ID_MM_PORT_IGNORE}="1"
 EOF
 
     # 3. bc250 command
@@ -184,7 +186,8 @@ USAGE
 }
 need_port() {
     [ -n "$P" ] && [ -e "$P" ] && return
-    echo "The Pico's log port isn't there. It only exists while no controller is connected to the BC-250."
+    echo "The Pico's log port isn't there. With firmware before v12.1 it only exists"
+    echo "while no controller is connected. If one just connected or dropped, try again in a few seconds."
     exit 1
 }
 send() {   # send a command, then show what the Pico answered (the last new lines of the log)
@@ -234,7 +237,7 @@ EOF
     cat > "$D/bc250-busy.sh" <<'EOF'
 #!/bin/bash
 # While someone is logged in over SSH, tell the Pico every minute that the console is in use (firmware v11 auto-off).
-# USB log port (exists while no controller is connected), else the Pico's web page (only if its Wi-Fi is on).
+# USB log port (before firmware v12.1 only while no controller is connected), else the Pico's web page (only if its Wi-Fi is on).
 while true; do
     if [ -n "$(ss -Htn state established '( sport = :22 )' 2>/dev/null)" ]; then
         port=/dev/bc250

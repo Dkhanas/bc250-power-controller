@@ -14,6 +14,24 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
   of this repo on the BC-250.
 - `steamos/install.sh` makes SteamOS **start about 3 s faster**: it skips `systemd-udev-settle` and lets the GPU governor
   wait for the GPU. `bc250 check` shows whether it's set; `remove` undoes it.
+- `/dev/bc250` is now found by the port's name, so it also works while a controller is connected (firmware v12.1+).
+
+## v12.1.1 — 2026-12-17
+- **Fixed: "Can't go back to vX: the previous firmware never started properly"** showed after every update, even when the
+  previous firmware had worked. The check read the wrong one of the two info blocks in a firmware. Going back itself
+  hasn't been tested on real hardware yet; installing the older `.uf2` from the page also works.
+
+## v12.1.0 — 2026-12-17
+**The USB log port stays open while controllers are connected.** Not tested on real hardware yet. Update from the page
+(console off) with `bc250_power_v12.1.0.uf2`. Settings and paired controllers stay.
+
+- The `bc250` command (status, pair, autooff, sound, log …) and the SSH keep-awake now also work **during play**, with
+  Wi-Fi off. Before, the port disappeared as soon as a controller connected.
+- The controllers look the same to the BC-250 as before; the port is an extra part behind them. If a controller acts up
+  anyway: `bc250 send logport idle` brings back the old behaviour, `bc250 send logport always` the new one. It's saved.
+- Connecting or disconnecting a controller still re-plugs USB for a moment, so a running `bc250 log` ends then.
+- **Re-run `steamos/install.sh` on the BC-250 once**: without its new rule, `/dev/bc250` is missing while a controller
+  is connected.
 
 ## v12.0.3 — 2026-12-17
 - **New power-on sound:** one clean beep (0.25 s), however the console is started. It replaces the two-note chime of v12.0.2.

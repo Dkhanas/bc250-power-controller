@@ -63,6 +63,7 @@ void settings_load(void) {
     if (settings.ha_on > 1) settings.ha_on = 0;
     if (settings.sound > SOUND_OFF) settings.sound = SOUND_NORMAL;
     if (settings.buzzer_mode > BUZZER_MODE_ON) settings.buzzer_mode = BUZZER_MODE_AUTO;
+    if (settings.port_idle_only > 1) settings.port_idle_only = 0;
     settings.magic = SETTINGS_MAGIC;
     settings.magic2 = SETTINGS2_MAGIC;
     if (!settings.mqtt_port) settings.mqtt_port = 1883;
@@ -245,6 +246,19 @@ bool settings_command(const char* line) {
         if (!buzzer_usable()) buzzer_print_status();
         else if (settings.sound == SOUND_OFF) printf("bc250: sounds are off - sound normal / sound quiet\n");
         buzzer_play(SND_TEST);
+        return true;
+    }
+    if (starts(line, "logport")) {   // v12.1
+        const char* a = line + 7;
+        while (*a == ' ') a++;
+        if (strcmp(a, "always") == 0 || strcmp(a, "idle") == 0) {
+            settings.port_idle_only = a[0] == 'i';
+            settings_save();   // usb_task() re-plugs if the current identity has to change
+            printf("bc250: log port: %s\n", settings.port_idle_only ? "only while no controller is connected" : "always there");
+        } else {
+            printf("bc250: usage: logport always | logport idle (only while no controller is connected)   - now: %s\n",
+                   settings.port_idle_only ? "idle" : "always");
+        }
         return true;
     }
     if (strcmp(line, "net") == 0) {

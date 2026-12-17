@@ -7,6 +7,7 @@
 
 #include "pads.h"
 #include "pico/unique_id.h"
+#include "settings.h"
 #include "tusb.h"
 #include "usb_xinput.h"
 
@@ -20,6 +21,10 @@ static bool switching;
 static uint32_t switch_at;
 static uint16_t active_pid;
 static bool allowed;   // USB connection enabled (PSU on and BC-250 USB powered)
+static bool active_port = true;   // v12.1: the log port (CDC serial) is part of the current identity
+
+// v12.1: the log port stays open with controllers connected too, unless switched back (`logport idle`)
+static bool want_port(usb_personality_t p) { return p == USB_P_IDLE || !settings.port_idle_only; }
 
 // ============================================================ HID report descriptors
 
@@ -97,12 +102,6 @@ static void build_config(void) {
         uint8_t h[] = { TUD_HID_DESCRIPTOR(itfs, 4, HID_ITF_PROTOCOL_NONE, sizeof(rd_power), (uint8_t)(0x81 + itfs), 8, 10) };
         cfg_add(h, sizeof(h));
         itfs++;
-        if (usb_active == USB_P_IDLE) {
-            // v5: log port (CDC serial, with its own IAD). Idle only, so controller identities stay exact.
-            uint8_t c[] = { TUD_CDC_DESCRIPTOR(itfs, 5, (uint8_t)(0x81 + itfs), 8, (uint8_t)(0x02 + itfs), (uint8_t)(0x82 + itfs), 64) };
-            cfg_add(c, sizeof(c));
-            itfs += 2;
-        }
     } else {
         uint16_t rd_len = usb_active == USB_P_DS4 ? sizeof(rd_ds4) : usb_active == USB_P_DS5 ? sizeof(rd_ds5) : sizeof(rd_switch);
         uint8_t interval = usb_active == USB_P_SWITCH ? 8 : 1;
@@ -112,6 +111,13 @@ static void build_config(void) {
         }
         itfs = usb_n;
         power_ma = 500;
+    }
+    if (active_port) {
+        // v5: log port (CDC serial, with its own IAD). v12.1: in every identity, always after the controllers, so
+        // their interface and endpoint numbers stay the same as without it.
+        uint8_t d[] = { TUD_CDC_DESCRIPTOR(itfs, 5, (uint8_t)(0x81 + itfs), 8, (uint8_t)(0x02 + itfs), (uint8_t)(0x82 + itfs), 64) };
+        cfg_add(d, sizeof(d));
+        itfs += 2;
     }
     uint8_t c[] = { TUD_CONFIG_DESCRIPTOR(1, itfs, 0, cfg_len, ATTR, power_ma) };
     memcpy(cfg, c, sizeof(c));
@@ -152,8 +158,8 @@ static void build_device(void) {
     uint16_t vid = 0x2E8A, pid = 0x10BC, bcd = 0x0100;   // idle: Raspberry Pi VID, private PID
     str_manufacturer = "Raspberry Pi";
     str_product = "BC-250 Power Controller";
-    // idle has a CDC log port with an IAD -> "Miscellaneous / IAD" device class
-    bool iad = (usb_active == USB_P_IDLE);
+    // the CDC log port has an IAD -> "Miscellaneous / IAD" device class
+    bool iad = active_port;
     desc_device.bDeviceClass = iad ? TUSB_CLASS_MISC : 0;
     desc_device.bDeviceSubClass = iad ? MISC_SUBCLASS_COMMON : 0;
     desc_device.bDeviceProtocol = iad ? MISC_PROTOCOL_IAD : 0;
@@ -329,7 +335,7 @@ void usb_set_target(usb_personality_t p, uint8_t mask) {
 }
 usb_personality_t usb_target_personality(void) { return target_p; }
 uint8_t usb_active_mask(void) { return active_mask; }
-bool usb_switching(void) { return switching || target_p != usb_active || target_mask != active_mask; }
+bool usb_switching(void) { return switching || target_p != usb_active || target_mask != active_mask || want_port(target_p) != active_port; }
 bool usb_has_power_key(void) { return !usb_switching() && (usb_active == USB_P_IDLE || usb_active == USB_P_XBOX); }
 
 static const char* const pname[] = {"idle (power key)", "Xbox 360", "DualShock 4", "DualSense", "Switch Pro"};
@@ -348,13 +354,14 @@ static uint16_t pick_pid(void) {   // all the same real PID -> use it, otherwise
 }
 
 void usb_task(uint32_t t) {
-    if (!switching && (target_p != usb_active || target_mask != active_mask)) {
+    if (!switching && usb_switching()) {
         tud_disconnect();          // looks like the cable was pulled
         switching = true;
         switch_at = t;
     } else if (switching && t - switch_at >= 400) {
         usb_active = target_p;
         active_mask = target_mask;
+        active_port = want_port(usb_active);
         usb_n = 0;
         for (int i = 0; i < MAX_PADS; i++) {
             usb_map[i] = -1;
@@ -368,7 +375,7 @@ void usb_task(uint32_t t) {
         active_pid = (usb_active == USB_P_DS4 || usb_active == USB_P_DS5) ? pick_pid() : 0;
         build_device();
         build_config();
-        printf("bc250: USB now presents: %u x %s\n", usb_n, pname[usb_active]);
+        printf("bc250: USB now presents: %u x %s%s\n", usb_n, pname[usb_active], active_port ? " + log port" : "");
         if (allowed) tud_connect();   // re-plug with the new identity (only if the BC-250 is powered)
         switching = false;
     }
