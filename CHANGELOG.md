@@ -14,6 +14,8 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
   of this repo on the BC-250.
 - `steamos/install.sh` makes SteamOS **start about 3 s faster**: it skips `systemd-udev-settle` and lets the GPU governor
   wait for the GPU. `bc250 check` shows whether it's set; `remove` undoes it.
+- `steamos/install.sh` keeps the **boot logo** until the TV shows a picture (`bc250-splash-hold` service). Fixes the long
+  black screen and the cut-off Steam startup movie that came with the faster startup; Game Mode starts ~4 s later.
 - `/dev/bc250` is now found by the port's name, so it also works while a controller is connected (firmware v12.1+).
 - New: `steamos/decky`, the Decky plugin; installed and updated by `install.sh` if Decky Loader is there.
 - Fixed: the first `bc250` command after opening the port could get lost.

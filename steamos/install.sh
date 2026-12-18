@@ -20,6 +20,8 @@
 #   6. Faster startup (~3 s): systemd-udev-settle masked (the toolkit's CU service pulls it in, it holds up the boot
 #      for ~6 s), and the GPU governor waits for the GPU instead of crashing and retrying after 5 s:
 #      /etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf
+#      Boot logo kept until the TV shows the GPU's picture (~4 s; else a black screen, and Steam's startup movie is cut):
+#      /etc/systemd/system/bc250-splash-hold.service
 #   7. Decky plugin "BC-250" (only if Decky Loader is installed): the Pico's settings in Game Mode's "..." menu:
 #      ~/homebrew/plugins/bc250
 set -e
@@ -41,6 +43,7 @@ MON_UNIT=/etc/systemd/system/bc250-monitor.service
 SETTLE=systemd-udev-settle.service
 GOV_DROPIN_DIR=/etc/systemd/system/cyan-skillfish-governor-smu.service.d
 GOV_DROPIN="$GOV_DROPIN_DIR/bc250-boot.conf"
+SPLASH_UNIT=/etc/systemd/system/bc250-splash-hold.service
 OLD_THERMAL_UNIT=bc250-thermal-log.service   # older per-user thermal logger, replaced by the monitor
 BASHRC="$USER_HOME/.bashrc"
 DECKY_PLUGINS="$USER_HOME/homebrew/plugins"
@@ -89,6 +92,8 @@ do_check() {
     else
         bad "faster startup not set (re-run the installer)"
     fi
+    if systemctl is-enabled --quiet bc250-splash-hold 2>/dev/null; then ok "boot logo kept until the TV shows a picture"
+    else bad "boot logo hold not set (re-run the installer)"; fi
     if [ ! -d "$DECKY_PLUGINS" ]; then
         info "Decky Loader not installed, so no BC-250 panel in Game Mode (optional)"
     elif [ -f "$DECKY_PLUGINS/bc250/dist/index.js" ]; then
@@ -103,6 +108,8 @@ do_check() {
 do_remove() {
     systemctl disable --now bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1 || true
     systemctl unmask "$SETTLE" >/dev/null 2>&1 || true
+    systemctl disable bc250-splash-hold >/dev/null 2>&1 || true
+    rm -f "$SPLASH_UNIT"
     rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
     rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" "$OLD_SUSPEND_DROPIN" /etc/bc250-busy.sh \
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
@@ -778,6 +785,23 @@ EOF
        cmp -s <(grep -vE '^(#|$)' "$GOV_DROPIN") <(grep -vE '^(#|$)' "$GOV_DROPIN_DIR/override.conf"); then
         rm -f "$GOV_DROPIN_DIR/override.conf"
     fi
+    # keep the boot logo until the GPU drives the screen, + 4 s for the TV to sync. Without it the logo stops before
+    # the GPU is ready: black screen, and the TV is still syncing while Steam's startup movie plays.
+    cat > "$SPLASH_UNIT" <<'EOF'
+[Unit]
+Description=BC-250: keep the boot logo until the TV shows a picture
+Before=plymouth-deactivate.service plymouth-quit.service sddm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=20
+ExecStart=/usr/bin/bash -c 'for _ in {1..100}; do grep -q amdgpu /proc/fb && break; sleep 0.1; done; sleep 4'
+
+[Install]
+WantedBy=graphical.target
+EOF
+    systemctl enable bc250-splash-hold >/dev/null 2>&1 || true   # enable only: it runs at the next start
 
     systemctl daemon-reload
     systemctl enable bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1
