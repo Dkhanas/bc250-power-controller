@@ -20,6 +20,8 @@
 #   6. Faster startup (~3 s): systemd-udev-settle masked (the toolkit's CU service pulls it in, it holds up the boot
 #      for ~6 s), and the GPU governor waits for the GPU instead of crashing and retrying after 5 s:
 #      /etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf
+#   7. Decky plugin "BC-250" (only if Decky Loader is installed): the Pico's settings in Game Mode's "..." menu:
+#      ~/homebrew/plugins/bc250
 set -e
 ACTION="${1:-install}"
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
@@ -41,6 +43,8 @@ GOV_DROPIN_DIR=/etc/systemd/system/cyan-skillfish-governor-smu.service.d
 GOV_DROPIN="$GOV_DROPIN_DIR/bc250-boot.conf"
 OLD_THERMAL_UNIT=bc250-thermal-log.service   # older per-user thermal logger, replaced by the monitor
 BASHRC="$USER_HOME/.bashrc"
+DECKY_PLUGINS="$USER_HOME/homebrew/plugins"
+PLUGIN_FILES="plugin.json package.json main.py dist/index.js"
 PATH_LINE='[ -d /etc/bc250 ] && case ":$PATH:" in *:/etc/bc250:*) ;; *) PATH="$PATH:/etc/bc250" ;; esac   # bc250 power controller'
 
 ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
@@ -85,6 +89,13 @@ do_check() {
     else
         bad "faster startup not set (re-run the installer)"
     fi
+    if [ ! -d "$DECKY_PLUGINS" ]; then
+        info "Decky Loader not installed, so no BC-250 panel in Game Mode (optional)"
+    elif [ -f "$DECKY_PLUGINS/bc250/dist/index.js" ]; then
+        ok "Decky plugin installed (Game Mode: ... button > plug icon > BC-250; needs firmware v12.2+)"
+    else
+        bad "Decky plugin missing (re-run the installer)"
+    fi
     info "kernel $(uname -r)"
 }
 
@@ -97,11 +108,43 @@ do_remove() {
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
     rmdir "$D" /etc/systemd/system/systemd-suspend.service.d 2>/dev/null || true
     [ -f "$BASHRC" ] && sed -i '/# bc250 power controller$/d' "$BASHRC"
+    if [ -d "$DECKY_PLUGINS/bc250" ]; then
+        rm -rf "$DECKY_PLUGINS/bc250"
+        systemctl try-restart plugin_loader >/dev/null 2>&1 || true
+    fi
     systemctl daemon-reload
     udevadm control --reload 2>/dev/null || true
     systemctl kill -s HUP systemd-logind 2>/dev/null || true
     echo "Logs are kept in $USER_HOME/bc250-logs."
     echo "Removed. Sleep stays masked (it froze the board); to undo that too: sudo systemctl unmask $SLEEP_TARGETS"
+}
+
+# ------------------------------------------------------------------ Decky plugin
+# From the repo folder next to this script, else from GitHub. Decky is restarted only if something changed.
+install_plugin() {
+    [ -d "$DECKY_PLUGINS" ] || return 0
+    local f src="" tmp="" changed=0
+    if [ -f "$0" ] && [ -f "$(dirname "$0")/decky/dist/index.js" ]; then
+        src="$(dirname "$0")/decky"
+    else
+        tmp="$(mktemp -d)"
+        src="$tmp"
+        for f in $PLUGIN_FILES; do
+            mkdir -p "$(dirname "$src/$f")"
+            curl -fsSL "https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/decky/$f" -o "$src/$f" || {
+                info "Decky plugin not updated (download failed)"
+                rm -rf "$tmp"
+                return 0
+            }
+        done
+    fi
+    for f in $PLUGIN_FILES; do
+        cmp -s "$src/$f" "$DECKY_PLUGINS/bc250/$f" && continue
+        install -D -m 644 "$src/$f" "$DECKY_PLUGINS/bc250/$f"
+        changed=1
+    done
+    [ -z "$tmp" ] || rm -rf "$tmp"
+    if [ "$changed" = 1 ]; then systemctl try-restart plugin_loader >/dev/null 2>&1 || true; fi
 }
 
 # ------------------------------------------------------------------ install
@@ -196,7 +239,7 @@ send() {   # send a command, then show what the Pico answered
     exec 3<>"$P" || exit 1
     stty raw -echo <&3 2>/dev/null || true
     timeout 0.8 cat <&3 >/dev/null 2>&1
-    printf '%s\n' "$*" >&3
+    printf '\n%s\n' "$*" >&3   # empty line first: ends a half line the terminal may have echoed back
     local out
     out=$(timeout 0.8 cat <&3 2>/dev/null | tr -d '\r')
     exec 3>&-
@@ -245,7 +288,7 @@ while true; do
         port=/dev/bc250
         [ -e "$port" ] || port=$(ls /dev/serial/by-id/usb-Raspberry_Pi_BC-250_Power_Controller* 2>/dev/null | head -n1)
         if [ -n "$port" ] && [ -e "$port" ]; then
-            echo busy | timeout 5 tee "$port" >/dev/null 2>&1
+            printf '\nbusy\n' | timeout 5 tee "$port" >/dev/null 2>&1
         else
             curl -s -m 5 http://bc250.local/api/busy >/dev/null 2>&1
         fi
@@ -742,6 +785,7 @@ EOF
     systemctl kill -s HUP systemd-logind 2>/dev/null || true   # re-read logind.conf.d
     udevadm control --reload 2>/dev/null || true
     udevadm trigger --subsystem-match=tty 2>/dev/null || true
+    install_plugin   # 7.
     sleep 1
     echo "Installed."
     do_check

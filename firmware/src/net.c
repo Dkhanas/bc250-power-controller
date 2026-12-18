@@ -450,13 +450,13 @@ static int status_json(char* b, int n) {
     static bt_ctrl_info_t c[8];
     int nc = bt_controllers(c, 8);
     k += snprintf(b + k, (size_t)(n - k), ",\"ctrls\":[");
-    for (int i = 0; i < nc && k < n - 120; i++) {
+    for (int i = 0; i < nc && k < n - 190; i++) {
         char nm[60];
         json_str(nm, sizeof(nm), c[i].name);
         k += snprintf(b + k, (size_t)(n - k),
-                      "%s{\"addr\":\"%s\",\"name\":%s,\"conn\":%s,\"bat\":%d,\"lvl\":\"%s\",\"chg\":%s,\"usb\":%s}",
+                      "%s{\"addr\":\"%s\",\"name\":%s,\"conn\":%s,\"bat\":%d,\"lvl\":\"%s\",\"chg\":%s,\"usb\":%s,\"sig\":%d}",
                       i ? "," : "", c[i].addr, nm, c[i].connected ? "true" : "false", c[i].battery, c[i].level,
-                      c[i].charging ? "true" : "false", c[i].usb ? "true" : "false");
+                      c[i].charging ? "true" : "false", c[i].usb ? "true" : "false", c[i].signal);
     }
     bt_pair_info_t pi;
     bt_pairing_info(&pi);
@@ -464,9 +464,9 @@ static int status_json(char* b, int n) {
     json_str(pn, sizeof(pn), pi.name);
     k += snprintf(b + k, (size_t)(n - k),
                   "],\"pair\":{\"active\":%s,\"left\":%d,\"seq\":%lu,\"result\":\"%s\",\"name\":%s},\"setup\":%s,"
-                  "\"wifi\":{\"mode\":%u,\"off_in\":%ld},\"auto_off\":{\"min\":%d,\"in\":%ld},\"version\":\"%s\",",
+                  "\"wifi\":{\"mode\":%u,\"on\":%s,\"off_in\":%ld},\"auto_off\":{\"min\":%d,\"in\":%ld},\"version\":\"%s\",",
                   pi.active ? "true" : "false", pi.left_s, (unsigned long)pi.seq, pi.result, pn, ap_on ? "true" : "false",
-                  settings.wifi_mode,
+                  settings.wifi_mode, net_wifi_is_on() ? "true" : "false",
                   (settings.wifi_mode != WIFI_MODE_ALWAYS && req_active(now_ms_net()))
                       ? (long)((req_until - now_ms_net()) / 1000) : -1L,
                   s.auto_off_min, s.auto_off_in_s,
@@ -660,7 +660,7 @@ static void settings_apply(const char* body, char* msg, int mn) {
         }
     }
     settings_save();
-    printf("bc250: web: settings saved%s\n", wifi_changed ? " (Wi-Fi changed)" : "");
+    printf("bc250: settings saved%s\n", wifi_changed ? " (Wi-Fi changed)" : "");
     if (ap_on && settings.ssid[0])
         snprintf(msg, (size_t)mn, "Saved. The BC-250 now joins your network: reconnect your phone to it and open http://bc250.local");
     else if (wifi_changed)
@@ -1060,6 +1060,36 @@ static void h_handle(hconn_t* c) {
         return;
     }
     h_send(c, 404, "text/plain", "not found", 9);
+}
+
+// ---- v12.2: the same data for the BC-250 over the USB log port (Decky plugin), see log.c. No PIN: it needs a program
+// running on the BC-250 itself, like the other log-port commands. Returns the length written to out.
+int net_usb_api(const char* cmd, char* out, int n) {
+    int k;
+    if (strcmp(cmd, "status") == 0) {
+        k = status_json(out, n);
+    } else if (strcmp(cmd, "settings") == 0) {
+        k = settings_json(out, n);
+    } else if (strncmp(cmd, "set ", 4) == 0) {   // key=value&..., as POST /api/settings
+        char m[200], js[220];
+        settings_apply(cmd + 4, m, sizeof(m));
+        json_str(js, sizeof(js), m);
+        k = snprintf(out, (size_t)n, "{\"ok\":true,\"msg\":%s}", js);
+    } else if (strcmp(cmd, "pair") == 0) {
+        app_request(NET_REQ_PAIR);
+        k = snprintf(out, (size_t)n, "{\"ok\":true}");
+    } else if (strcmp(cmd, "beep") == 0) {
+        bool ok = buzzer_usable() && settings.sound != SOUND_OFF;
+        if (ok) buzzer_play(SND_TEST);
+        k = snprintf(out, (size_t)n, "{\"ok\":%s}", ok ? "true" : "false");
+    } else if (strcmp(cmd, "wifi on") == 0 || strcmp(cmd, "wifi off") == 0) {
+        if (cmd[6] == 'n') net_wifi_request();
+        else net_wifi_off_now();
+        k = snprintf(out, (size_t)n, "{\"ok\":true}");
+    } else {
+        k = snprintf(out, (size_t)n, "{\"ok\":false,\"msg\":\"unknown command\"}");
+    }
+    return k < n ? k : n - 1;
 }
 
 // ---- v9: firmware upload. The page sends the .uf2 file as the raw body of POST /api/update.

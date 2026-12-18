@@ -15,7 +15,19 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - `steamos/install.sh` makes SteamOS **start about 3 s faster**: it skips `systemd-udev-settle` and lets the GPU governor
   wait for the GPU. `bc250 check` shows whether it's set; `remove` undoes it.
 - `/dev/bc250` is now found by the port's name, so it also works while a controller is connected (firmware v12.1+).
+- New: `steamos/decky`, the Decky plugin; installed and updated by `install.sh` if Decky Loader is there.
+- Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
+
+## v12.2.0 — 2026-12-18
+**New: the Pico's settings in Game Mode**, with a Decky plugin. Not tested on real hardware yet. Needs Decky Loader and
+`steamos/install.sh` (it installs the plugin). Settings and paired controllers stay.
+
+- **BC-250 panel** (the "..." button, plug icon, BC-250): controllers with battery and signal, pairing a new controller, "Turn off when
+  not used", sounds with Test, when the Pico's Wi-Fi runs and on/off now, Home Assistant on/off, temperatures and fans.
+  It works over USB, so Wi-Fi can stay off while you play.
+- Wi-Fi setup, the PIN, forgetting a controller and firmware updates stay on the phone page.
+- The log no longer fills up with "log port opened" and help lines each time a program opens the port.
 
 ## v12.1.2 — 2026-12-17
 - **Xbox controller (Bluetooth LE) no longer drops on short signal gaps:** the link now counts as lost after 4 s without

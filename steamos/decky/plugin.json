@@ -1,0 +1,11 @@
+{
+  "name": "BC-250",
+  "author": "Dkhanas",
+  "flags": [],
+  "api_version": 1,
+  "publish": {
+    "tags": ["bc250", "controller", "power"],
+    "description": "Pico power controller: controllers, pairing, auto-off, sounds, Wi-Fi, temperatures.",
+    "image": ""
+  }
+}

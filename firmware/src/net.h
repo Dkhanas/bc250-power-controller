@@ -33,6 +33,7 @@ void net_init(void);              // once, after settings_load()
 void net_task(uint32_t now_ms);   // main loop, lock held
 void net_notify_change(void);     // something changed: publish the state soon
 void net_radio_was_reset(void);   // the CYW43 chip was reset (Bluetooth repair): rejoin Wi-Fi
+int net_usb_api(const char* cmd, char* out, int n);   // v12.2: JSON for the Decky plugin over the log port
 void net_print_status(void);      // "net" command on the log port
 void net_wifi_request(void);      // turn Wi-Fi on now (case button 8 s / log port), for WIFI_REQUEST_MS after last use
 void net_console_on(bool on);     // console state, for WIFI_MODE_WHILE_OFF

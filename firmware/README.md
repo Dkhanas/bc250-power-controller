@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.1.2.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.2.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -685,3 +685,13 @@ Seen on the real build (17 Dec 2026, v12.1.1): after 47 min of play the Xbox con
 - The signal is measured every 5 s (`BT_LE_RSSI_PERIOD_MS`). On a drop: `BLE link ... lost (controller not heard any
   more): signal last -82 dBm, weakest -88 dBm, battery 40 %, timeout 4000 ms` (also kept in flash). The status line has
   `signal=-60dBm(weakest -71)`.
+
+## v12.2 changes (18 Dec 2026) - settings in Game Mode (Decky plugin)
+Not tested on real hardware yet. The plugin is in [`../steamos/decky`](../steamos/README.md#decky-plugin).
+- **USB protocol for programs** on the log port: send `@ID COMMAND`, get one line `#ID {json}` (ID = any number, so the
+  answer can be told apart from log lines). The answers aren't logged. Send an empty line first after opening the port.
+  Commands: `status` and `settings` (same JSON as `/api/status` and `/api/settings`), `set key=value&...` (as POST
+  `/api/settings`), `pair`, `beep`, `wifi on`, `wifi off`. No PIN, like the other log-port commands. Code:
+  `net_usb_api()` in `src/net.c`, `log_task()` in `src/log.c`.
+- `/api/status`: `wifi.on` (Wi-Fi running now) and `sig` per controller (dBm, 0 = unknown; Xbox only).
+- Opening the log port shows one greeting line that isn't stored in the log. `h` still prints the help.

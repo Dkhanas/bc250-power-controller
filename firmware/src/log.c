@@ -280,6 +280,10 @@ uint32_t log_snapshot(char* out, uint32_t max) {
 
 // ------------------------------------------------------------------ USB serial port
 static bool was_connected;
+// v12.2: a line for whoever has the port open that doesn't belong in the log: the greeting, or the answer to a program.
+// Programs (Decky plugin) send "@ID COMMAND" and get one line "#ID {json}", see net_usb_api().
+static char reply[3072];
+static uint32_t rep_len, rep_pos;
 static uint32_t pos;   // next byte of the ring to send
 
 static void help(void) {
@@ -292,8 +296,10 @@ void log_task(void) {
     bool conn = tud_cdc_connected();
     if (conn && !was_connected) {
         pos = ring.total > LOG_SIZE ? ring.total - LOG_SIZE : 0;   // send the whole ring first
-        printf("bc250: log port opened (firmware %s, %lu starts since power-on)\n", BC250_FW_VERSION, (unsigned long)ring.boots);
-        help();
+        // v12.2: not into the log any more (it filled up with these lines)
+        rep_len = (uint32_t)snprintf(reply, sizeof(reply), "# bc250: log port opened (firmware %s, %lu starts since power-on) - h = help\n",
+                                     BC250_FW_VERSION, (unsigned long)ring.boots);
+        rep_pos = 0;
     }
     was_connected = conn;
 
@@ -303,7 +309,7 @@ void log_task(void) {
     static char line[160];
     static uint8_t ll;
     if (!tud_mounted()) ll = 0;   // v12.1: re-plugged (a controller joined / left) - drop a half-received line
-    while (tud_cdc_available()) {
+    while (rep_len == 0 && tud_cdc_available()) {   // v12.2: one answer at a time
         int c = tud_cdc_read_char();
         if (c < 0) break;
         if (c != '\r' && c != '\n') {
@@ -313,7 +319,16 @@ void log_task(void) {
         if (!ll) continue;
         line[ll] = 0;
         ll = 0;
-        if (line[0] == '[') continue;   // v10: our own log line echoed back by the host's tty - ignore quietly
+        if (line[0] == '[' || line[0] == '#') continue;   // v10: our own log line echoed back by the host's tty - ignore quietly
+        if (line[0] == '@') {   // v12.2: "@ID COMMAND" from a program -> "#ID {json}"
+            const char* cmd = strchr(line, ' ');
+            if (!cmd || cmd - line > 12) continue;
+            rep_len = (uint32_t)snprintf(reply, sizeof(reply), "#%.*s ", (int)(cmd - line - 1), line + 1);
+            rep_len += (uint32_t)net_usb_api(cmd + 1, reply + rep_len, (int)(sizeof(reply) - rep_len - 1));
+            reply[rep_len++] = '\n';
+            rep_pos = 0;
+            continue;
+        }
         if (strcmp(line, "busy") == 0) {   // v11: "console in use" (SSH helper on the BC-250) - quiet, every minute
             app_note_use();
             continue;
@@ -352,12 +367,15 @@ void log_task(void) {
         }
     }
 
-    if (!conn) return;   // nobody reading: keep the log for the next `cat`
+    if (!conn) {   // nobody reading: keep the log for the next `cat`
+        rep_len = 0;
+        return;
+    }
 
     // stream new log bytes
     uint32_t total = ring.total;
     if (total - pos > LOG_SIZE) pos = total - LOG_SIZE;   // fell behind: skip what was overwritten
-    while (pos != total) {
+    while (pos != total && rep_pos == 0) {   // v12.2: never in the middle of an answer
         uint32_t room = tud_cdc_write_available();
         if (!room) break;
         uint32_t idx = pos % LOG_SIZE;
@@ -367,6 +385,11 @@ void log_task(void) {
         n = tud_cdc_write(&ring.buf[idx], n);
         if (!n) break;
         pos += n;
+    }
+    if (rep_len && (pos == total || rep_pos) && tud_cdc_write_available()) {
+        if (rep_pos == 0 && !ring.line_start) tud_cdc_write_char('\n');   // start on a line of its own
+        rep_pos += tud_cdc_write(reply + rep_pos, rep_len - rep_pos);
+        if (rep_pos >= rep_len) rep_len = rep_pos = 0;
     }
     tud_cdc_write_flush();
 }

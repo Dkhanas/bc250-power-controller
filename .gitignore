@@ -31,3 +31,7 @@ __pycache__/
 .DS_Store
 Thumbs.db
 desktop.ini
+steamos/decky/node_modules/
+steamos/decky/dist/*.map
+steamos/decky/package-lock.json
+__pycache__/

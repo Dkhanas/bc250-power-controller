@@ -678,6 +678,8 @@ void bt_pairing_info(bt_pair_info_t* pi) {
     snprintf(pi->name, sizeof(pi->name), "%s", pair_name);
 }
 
+static int lel_signal(const bd_addr_t addr);   // v12.2: below, with the Bluetooth LE links
+
 int bt_controllers(bt_ctrl_info_t* out, int max) {
     if (!kb_loaded) kb_load();
     int n = 0;
@@ -699,6 +701,7 @@ int bt_controllers(bt_ctrl_info_t* out, int max) {
                 snprintf(c->level, sizeof(c->level), "%s", lv[pads[s].bat_level < 5 ? pads[s].bat_level : 0]);
                 c->charging = pads[s].charging;
                 c->usb = pads[s].usb_power;
+                c->signal = lel_signal(kb[i].addr);
             }
         }
     }
@@ -790,6 +793,12 @@ static le_link_t* lel_find(hci_con_handle_t h) {
     for (int i = 0; i < MAX_PADS; i++)
         if (lel[i].h == h) return &lel[i];
     return NULL;
+}
+
+static int lel_signal(const bd_addr_t addr) {   // v12.2
+    for (int i = 0; i < MAX_PADS; i++)
+        if (lel[i].h != HCI_CON_HANDLE_INVALID && bd_addr_cmp(lel[i].addr, addr) == 0) return lel[i].rssi;
+    return 0;
 }
 
 static void lel_clear(void) {

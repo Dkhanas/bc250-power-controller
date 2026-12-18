@@ -50,6 +50,7 @@ typedef struct {
     bool charging;     // v11: Xbox: charging
     bool usb;          // v11: Xbox: powered by the cable
     int battery;       // %, -1 = unknown / not connected
+    int signal;        // v12.2: dBm, 0 = unknown (measured for Bluetooth LE controllers only, i.e. Xbox)
 } bt_ctrl_info_t;
 int bt_controllers(bt_ctrl_info_t* out, int max);   // controllers paired with the Pico
 bool bt_forget(const char* addr);                   // unpair one ("AA:BB:..."); false if unknown

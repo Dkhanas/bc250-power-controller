@@ -72,6 +72,10 @@ per-version "vN changes" section).
   there go live on push. It installs into `/etc` (logind power key, `powerkey.py` listener, udev rule `/dev/bc250`,
   `bc250` command, SSH keep-awake, monitor service). `bc250-steamos-setup.sh` is the full SteamOS setup and calls it.
 
+- `steamos/decky/` is the Decky Loader plugin (Game Mode panel). `main.py` speaks the `@ID COMMAND` / `#ID {json}` protocol of
+  `net_usb_api()` over `/dev/bc250`; after editing `src/index.tsx` run `npm run build` and commit `dist/index.js`.
+  `install.sh` copies it to `~/homebrew/plugins/bc250`.
+
 ## Conventions
 
 - Docs/comments are written in plain, short English for non-expert users, and changes are tagged with the version that

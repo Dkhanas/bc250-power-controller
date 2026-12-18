@@ -18,6 +18,7 @@ touch it. So it's a one-time step; run the same command again to update it.
 | **`bc250` command** | Shortcuts for the log port, see below. | `/etc/bc250/bc250` (on PATH via `~/.bashrc`) |
 | **SSH keep-awake** | While an SSH session is open, tells the Pico "busy" every minute, so *Turn off when not used* (firmware v11) doesn't shut the console down under you. | `/etc/bc250/bc250-busy.sh`, `/etc/systemd/system/bc250-busy.service` |
 | **Monitor** | Logs temperatures, fans, GPU clock and power every 5 s, and memory/disk stalls, swap and GPU clock every second, so stutters and fan noise can be traced afterwards (`bc250 report`, `bc250 stutters`). Replaces the older per-user `bc250-thermal-log` logger and keeps its CSV format. | `/etc/bc250/bc250-monitor.py`, `/etc/systemd/system/bc250-monitor.service`, logs in `~/bc250-logs` |
+| **Decky plugin** | The Pico's settings in Game Mode, see below. Only if Decky Loader is installed. | `~/homebrew/plugins/bc250` |
 | **Faster startup** | Saves about 3 s. Skips `systemd-udev-settle` (the toolkit's CU service pulls it in and it held up the boot for ~6 s) and lets the GPU governor wait for the GPU instead of crashing and retrying after 5 s. The boot animation is mostly replaced by a short black screen. | `systemd-udev-settle` masked, `/etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf` |
 
 ## Full BC-250 setup: `bc250-steamos-setup.sh`
@@ -59,6 +60,15 @@ bc250 stutters 2       memory stalls, swap-ins and GPU clock dips, today and yes
 **memory / swap** = RAM ran short, **gpu clock dip** = the GPU governor dropped the clock under load.
 Nothing listed but it still hitched = most likely shader compilation. Logs: `~/bc250-logs/thermal-*.csv`
 (5 s, 30 days) and `perf-*.csv` (1 s, 7 days, ~5 MB a day).
+
+## Decky plugin
+Game Mode: **...** button, plug icon, **BC-250**. Needs [Decky Loader](https://decky.xyz) and firmware v12.2 or newer.
+Shows the controllers (battery, Xbox signal) and temperatures, pairs a new controller, and changes "Turn off when not
+used", sounds, Wi-Fi and Home Assistant on/off. It talks to the Pico over USB (`/dev/bc250`), so the Pico's Wi-Fi can be
+off. While the panel is open, `bc250 log` in a terminal misses lines, because both read the same port.
+
+Source: `steamos/decky` (`main.py` = USB part, `src/index.tsx` = panel). `dist/index.js` is the built panel and is
+committed, so the BC-250 needs no Node. After changing `src/`: `npm install && npm run check && npm run build`.
 
 ## Check / remove
 ```
