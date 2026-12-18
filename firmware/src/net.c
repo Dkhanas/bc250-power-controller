@@ -441,8 +441,8 @@ static int status_json(char* b, int n) {
     app_status_t s;
     app_get_status(&s);
     int k = snprintf(b, (size_t)n,
-                     "{\"power\":\"%s\",\"state\":\"%s\",\"uptime\":%lu,\"pairing\":%s,\"controllers\":%d,\"battery\":",
-                     s.psu ? "ON" : "OFF", s.state, (unsigned long)s.uptime_s, s.pairing ? "true" : "false", s.pads);
+                     "{\"power\":\"%s\",\"state\":\"%s\",\"uptime\":%lu,\"on_s\":%lu,\"pairing\":%s,\"controllers\":%d,\"battery\":",
+                     s.psu ? "ON" : "OFF", s.state, (unsigned long)s.uptime_s, (unsigned long)s.on_s, s.pairing ? "true" : "false", s.pads);
     if (s.battery_min >= 0) k += snprintf(b + k, (size_t)(n - k), "%d", s.battery_min);
     else k += snprintf(b + k, (size_t)(n - k), "null");
 
@@ -450,13 +450,14 @@ static int status_json(char* b, int n) {
     static bt_ctrl_info_t c[8];
     int nc = bt_controllers(c, 8);
     k += snprintf(b + k, (size_t)(n - k), ",\"ctrls\":[");
-    for (int i = 0; i < nc && k < n - 190; i++) {
+    for (int i = 0; i < nc && k < n - 230; i++) {
         char nm[60];
         json_str(nm, sizeof(nm), c[i].name);
         k += snprintf(b + k, (size_t)(n - k),
-                      "%s{\"addr\":\"%s\",\"name\":%s,\"conn\":%s,\"bat\":%d,\"lvl\":\"%s\",\"chg\":%s,\"usb\":%s,\"sig\":%d}",
+                      "%s{\"addr\":\"%s\",\"name\":%s,\"conn\":%s,\"bat\":%d,\"lvl\":\"%s\",\"chg\":%s,\"usb\":%s,\"sig\":%d,"
+                      "\"last\":%d,\"last_lvl\":\"%s\"}",
                       i ? "," : "", c[i].addr, nm, c[i].connected ? "true" : "false", c[i].battery, c[i].level,
-                      c[i].charging ? "true" : "false", c[i].usb ? "true" : "false", c[i].signal);
+                      c[i].charging ? "true" : "false", c[i].usb ? "true" : "false", c[i].signal, c[i].last, c[i].last_level);
     }
     bt_pair_info_t pi;
     bt_pairing_info(&pi);

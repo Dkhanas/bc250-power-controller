@@ -1,9 +1,10 @@
 :root{color-scheme:light dark;--bg:#f4f5f7;--card:#fff;--fg:#1b1f24;--mut:#667080;--acc:#2f7d4f;--warn:#b3261e;--line:#d5d8dd}
-@media(prefers-color-scheme:dark){:root{--bg:#121417;--card:#1c2025;--fg:#e8eaed;--mut:#9aa0a6;--acc:#4fbf7f;--warn:#f28b82;--line:#3a3f46}}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#121417;--card:#1c2025;--fg:#e8eaed;--mut:#9aa0a6;--acc:#4fbf7f;--warn:#f28b82;--line:#3a3f46}}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark;--bg:#121417;--card:#1c2025;--fg:#e8eaed;--mut:#9aa0a6;--acc:#4fbf7f;--warn:#f28b82;--line:#3a3f46}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.4 system-ui,-apple-system,sans-serif}
-main{max-width:440px;margin:0 auto;padding:20px 16px 32px}
-h1{font-size:22px;margin:0 0 14px}h2{font-size:15px;margin:0 0 10px}
+main{position:relative;max-width:440px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:22px;margin:0 0 14px;padding-right:48px}h2{font-size:15px;margin:0 0 10px}
 .card{background:var(--card);border-radius:14px;padding:16px;margin-bottom:12px}
 .big{font-size:30px;font-weight:650}.mut{color:var(--mut);font-size:14px}
 .row{display:flex;gap:10px}.row>*{flex:1}
@@ -49,3 +50,11 @@ pre.log{background:var(--card);border-radius:14px;padding:12px;font:12px/1.45 ui
 .link .mut:empty::before{content:"\00a0"}
 .card.off{opacity:.45}
 .link.off .name{color:var(--mut);font-weight:500}
+.bat{width:28px;height:14px;flex:none}.bat .o{fill:none;stroke:var(--mut);stroke-width:1.5}.bat .c{fill:var(--mut)}.bat .f{fill:var(--acc)}
+.bat .b{fill:var(--fg);stroke:var(--card);stroke-width:1.2;paint-order:stroke}.bat.low .f{fill:var(--warn)}.bat.old{opacity:.5}
+button.busy:disabled{opacity:.8;cursor:default}
+button.busy::before{content:"";display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border-radius:50%;border:2px solid currentColor;border-top-color:transparent;animation:sp .8s linear infinite}
+#theme{position:absolute;top:12px;right:5px;width:44px;height:44px;padding:11px;background:transparent;color:var(--mut)}
+#theme svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}.head h2{margin:0}
+.head select{width:auto;padding:6px 8px;font-size:14px;color:var(--mut)}.head option{background:var(--card);color:var(--fg)}

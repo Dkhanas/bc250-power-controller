@@ -80,3 +80,30 @@ function duration(s) {
   const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return d ? d + ' d ' + h + ' h' : h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s';
 }
+
+// v12.3: light / dark switch in the top right corner of every page. Follows the phone's setting until it is used;
+// switching back to what the phone uses makes it follow the phone again. Kept in this browser (read in each <head>).
+(function () {
+  const root = document.documentElement, sys = matchMedia('(prefers-color-scheme: dark)');
+  const dark = () => root.dataset.theme ? root.dataset.theme === 'dark' : sys.matches;
+  const b = document.createElement('button');
+  b.id = 'theme';
+  b.type = 'button';
+  function draw() {
+    const d = dark();
+    b.title = d ? 'Light theme' : 'Dark theme';
+    b.setAttribute('aria-label', 'Switch to the ' + b.title.toLowerCase());
+    b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + (d
+      ? '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>'
+      : '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5z"/>') + '</svg>';
+  }
+  b.onclick = function () {
+    const want = dark() ? 'light' : 'dark', own = (want === 'dark') !== sys.matches;
+    if (own) root.dataset.theme = want; else delete root.dataset.theme;
+    try { own ? localStorage.setItem('theme', want) : localStorage.removeItem('theme'); } catch (e) {}
+    draw();
+  };
+  sys.addEventListener('change', draw);
+  draw();
+  document.querySelector('main').prepend(b);
+})();

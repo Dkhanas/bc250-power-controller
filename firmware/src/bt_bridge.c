@@ -356,7 +356,10 @@ static uni_error_t p_on_device_discovered(bd_addr_t addr, const char* name, uint
 
 static void p_on_device_connected(uni_hid_device_t* d) { ARG_UNUSED(d); }
 
+static void kb_note_battery(int slot);   // v12.3: below, with the controller registry
+
 static void p_on_device_disconnected_slot(int i) {
+    if (pads[i].used) kb_note_battery(i);   // before the slot is cleared
     pads[i].used = false;
     pads[i].fetching = false;
     ring_clear(&pads[i].to_usb);
@@ -529,7 +532,8 @@ typedef struct {
     char name[24];
     uint8_t le;       // 1 = Bluetooth LE controller (no classic key)
     uint8_t ctype;    // 1 DualShock 4, 2 DualSense, 3 Switch Pro, 4 Xbox, 5 8BitDo, 0 other
-    uint8_t spare[2];
+    uint8_t last_bat;   // v12.3: battery when it was last connected, % + 1, 0 = unknown (spare byte before v12.3)
+    uint8_t last_lvl;   // v12.3: same as Xbox level 1-4 (critical .. full), 0 = exact % / unknown
 } keybk_t;
 
 static keybk_t kb[KEYBK_MAX];
@@ -637,6 +641,28 @@ static void kb_note_ready(uni_hid_device_t* d) {
     logi("bc250: key guard: saved %s %s (slot %d)\n", e.name[0] ? e.name : ctype_name(e.ctype), bd_addr_to_str(addr), slot);
 }
 
+static int bat_pct(uint8_t b) {   // Bluepad32 1..251+ -> %, -1 = unknown
+    if (!b) return -1;
+    int p = ((int)b - 1) * 100 / 250;
+    return p > 100 ? 100 : p;
+}
+
+// v12.3: a controller disconnects: keep its battery level for the web page. Flash write only if it changed. A
+// controller that reported nothing (too short, or running on the cable) keeps the older value.
+static void kb_note_battery(int slot) {
+    int p = bat_pct(pads[slot].battery);
+    if (!kb_loaded || p < 0) return;
+    for (int i = 0; i < KEYBK_MAX; i++) {
+        if (!kb[i].valid || bd_addr_cmp(kb[i].addr, pads[slot].mac) != 0) continue;
+        uint8_t bat = (uint8_t)(p + 1), lvl = pads[slot].bat_level;
+        if (kb[i].last_bat == bat && kb[i].last_lvl == lvl) return;
+        kb[i].last_bat = bat;
+        kb[i].last_lvl = lvl;
+        kb_save(i);
+        return;
+    }
+}
+
 // Put back any backed-up classic key that Bluepad32 has deleted
 static void kb_task(uint32_t t) {
     if (!kb_loaded) {
@@ -690,6 +716,9 @@ int bt_controllers(bt_ctrl_info_t* out, int max) {
         snprintf(c->addr, sizeof(c->addr), "%s", bd_addr_to_str(kb[i].addr));
         snprintf(c->name, sizeof(c->name), "%s", kb[i].name[0] ? kb[i].name : ctype_name(kb[i].ctype));
         c->battery = -1;
+        static const char* const lv[] = {"", "critical", "low", "medium", "full"};
+        c->last = (int)kb[i].last_bat - 1;   // v12.3
+        snprintf(c->last_level, sizeof(c->last_level), "%s", lv[kb[i].last_lvl < 5 ? kb[i].last_lvl : 0]);
         for (int s = 0; s < MAX_PADS; s++) {
             if (pads[s].used && bs[s].dev && bd_addr_cmp(bs[s].dev->conn.btaddr, kb[i].addr) == 0) {
                 c->connected = true;
@@ -697,7 +726,6 @@ int bt_controllers(bt_ctrl_info_t* out, int max) {
                     int p = ((int)pads[s].battery - 1) * 100 / 250;
                     c->battery = p > 100 ? 100 : p;
                 }
-                static const char* const lv[] = {"", "critical", "low", "medium", "full"};
                 snprintf(c->level, sizeof(c->level), "%s", lv[pads[s].bat_level < 5 ? pads[s].bat_level : 0]);
                 c->charging = pads[s].charging;
                 c->usb = pads[s].usb_power;

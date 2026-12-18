@@ -13,6 +13,7 @@ typedef struct {
     const char* state;      // "OFF" / "STARTING" / "RUNNING" / "STOPPING"
     bool psu;
     uint32_t uptime_s;
+    uint32_t on_s;          // v12.3: seconds since the console was switched on, 0 = off
     bool pairing;
     int pads;               // connected controllers
     int battery_min;        // lowest battery in %, -1 = unknown / none

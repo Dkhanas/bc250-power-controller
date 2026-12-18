@@ -9,6 +9,7 @@
 <link rel="apple-touch-icon" href="/icon.png">
 <meta name="apple-mobile-web-app-title" content="BC-250">
 <meta name="theme-color" content="#2f7d4f">
+<script>try{const t=localStorage.getItem('theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -26,7 +27,12 @@
   </div>
 
   <div class="card">
-    <h2>Controllers</h2>
+    <div class="head"><h2>Controllers</h2>
+      <select id="sort" aria-label="Sort controllers" onchange="sortChanged()" style="display:none">
+        <option value="conn">Connected first</option>
+        <option value="bat">Lowest battery first</option>
+        <option value="name">Name A–Z</option>
+      </select></div>
     <div id="ctrls" class="mut">…</div>
     <button class="sec" id="pair" style="margin-top:10px" onclick="pairNow()">+ Pair a new controller</button>
     <div id="pairbox" class="mut"></div>
@@ -43,9 +49,17 @@ let pairSeq = null;     // pairing-window result we're waiting for (after our ow
 let counting = false;   // the countdown is on screen
 // v12: after Power on / Shut down / Force off, the power buttons stay disabled until the Pico reports the new state
 // (or 8 s pass), so a status answer that was already on its way can't make them clickable again.
-let pending = null;     // { want: [states], text, until }
-function lockPower(text, want) {
-  pending = { want: want, text: text, until: Date.now() + 8000 };
+let pending = null;     // { want: [states], text, btn, until }
+// v12.3: spinner in the button whose action is running ('on' / 'off' / '' = none)
+function spin(btn) {
+  for (const id of ['on', 'off']) {
+    $(id).classList.toggle('busy', id === btn);
+    $(id).setAttribute('aria-busy', id === btn);
+  }
+}
+function lockPower(text, want, btn) {
+  pending = { want: want, text: text, btn: btn, until: Date.now() + 8000 };
+  spin(btn);
   $('on').disabled = $('off').disabled = true;
   $('state').textContent = text;
 }
@@ -53,15 +67,19 @@ function lockPower(text, want) {
 async function update() {
   let s;
   try { s = await (await fetch('/api/status', { cache: 'no-store' })).json(); }
-  catch (e) { $('state').textContent = 'Not reachable'; return; }
+  catch (e) { $('state').textContent = 'Not reachable'; spin(''); return; }
 
   if (pending && (pending.want.includes(s.state) || Date.now() > pending.until)) pending = null;
   $('state').textContent = pending ? pending.text : (NAMES[s.state] || s.state);
-  let sum = s.controllers + ' controller' + (s.controllers === 1 ? '' : 's') + ' connected';
-  if (s.battery !== null) sum += ' · battery ' + s.battery + ' %';
-  const ao = s.auto_off || {};   // v11: turn off when not used
-  if (ao.in >= 0) sum += ao.in <= 60 ? ' · turning off in ' + ao.in + ' s (not used)'
-                                      : ' · turns off after ' + Math.ceil(ao.in / 60) + ' min without use';
+  // v12.3: how long it has been on (the controllers have their own list below)
+  let sum = '';
+  if (!pending && s.state === 'OFF') sum = 'Power on here, or press PS / Xbox.';
+  if (!pending && s.state === 'RUNNING') {
+    sum = s.on_s < 60 ? 'Just switched on' : 'Running for ' + duration(s.on_s);
+    const ao = s.auto_off || {};   // v11: turn off when not used
+    if (ao.in >= 0) sum += ao.in <= 60 ? ' · off in ' + ao.in + ' s (not used)'
+                                        : ' · off in ' + Math.ceil(ao.in / 60) + ' min if unused';
+  }
   $('summary').textContent = sum;
   const w = s.wifi || {};
   $('wifinote').textContent = w.off_in >= 0
@@ -69,13 +87,15 @@ async function update() {
     : (w.mode === 1 ? 'Wi-Fi switches off while the console is on.' : '');
   $('on').disabled = !!pending || s.state !== 'OFF';
   $('off').disabled = !!pending || s.state !== 'RUNNING';
+  spin(pending ? pending.btn : s.state === 'STARTING' ? 'on' : s.state === 'STOPPING' ? 'off' : '');
 
   // controller list
-  const c = s.ctrls || [];
+  const c = sorted(s.ctrls || []);
+  $('sort').style.display = c.length > 1 ? '' : 'none';
   $('ctrls').innerHTML = c.length ? c.map(x =>
     '<div class="item"><span class="dot' + (x.conn ? ' on' : '') + '"></span><div class="grow"><div class="name">' + esc(x.name) +
-    '</div><div class="mut">' + (x.conn ? 'connected' + batText(x) : 'not connected') +
-    '</div></div><button class="small" data-addr="' + esc(x.addr) + '" data-name="' + esc(x.name) + '" onclick="forget(this)">Forget</button></div>'
+    '</div><div class="mut">' + (x.conn ? 'connected' : 'not connected') + batText(x) +
+    '</div></div>' + batIcon(x) + '<button class="small" data-addr="' + esc(x.addr) + '" data-name="' + esc(x.name) + '" onclick="forget(this)">Forget</button></div>'
   ).join('') : 'No controllers paired yet.';
 
   // pairing window
@@ -99,16 +119,46 @@ async function update() {
   }
 }
 
+// v12.3: order of the controller list, kept in this browser. Equal ones: connected first, then by name.
+try { $('sort').value = localStorage.getItem('sort') || 'conn'; } catch (e) {}
+if (!$('sort').value) $('sort').value = 'conn';
+function sorted(list) {
+  const by = $('sort').value, bat = x => { const p = batLevel(x); return p >= 0 ? p : 999; };   // unknown last
+  return list.slice().sort((a, b) =>
+    (by === 'bat' ? bat(a) - bat(b) : by === 'name' ? a.name.localeCompare(b.name) : 0) ||
+    b.conn - a.conn || a.name.localeCompare(b.name) || (a.addr < b.addr ? -1 : 1));
+}
+function sortChanged() {
+  try { localStorage.setItem('sort', $('sort').value); } catch (e) {}
+  update();
+}
+
+// v12.3: battery icon, filled to the level; red at 20 % or less, faded = level from last time, bolt = charging / cable
+const LEVEL = { full: 100, medium: 70, low: 40, critical: 10 };
+const isOld = x => !x.conn || (!x.usb && !x.lvl && x.bat < 0);
+const batLevel = x => isOld(x) ? (LEVEL[x.last_lvl] || x.last) : x.usb ? 100 : (LEVEL[x.lvl] || x.bat);   // %, -1 = unknown
+function batIcon(x) {
+  const old = isOld(x), p = batLevel(x);
+  if (!(p >= 0)) return '';
+  const w = Math.max(2, Math.round(p * 18 / 100));
+  return '<svg class="bat' + (p <= 20 ? ' low' : '') + (old ? ' old' : '') + '" viewBox="0 0 28 14" aria-hidden="true">' +
+    '<rect class="o" x=".75" y=".75" width="23" height="12.5" rx="3"/><rect class="c" x="25" y="4.5" width="2.5" height="5" rx="1"/>' +
+    '<rect class="f" x="3.25" y="3.25" width="' + w + '" height="7.5" rx="1"/>' +
+    (!old && (x.chg || x.usb) ? '<path class="b" d="M13.5 1.8 8.6 7.9h3.2l-.8 4.3 4.9-6.1h-3.2z"/>' : '') + '</svg>';
+}
+
 function batText(x) {   // v11: Xbox reports a level (full / medium / low / critical), not an exact %
   let t = x.usb ? ' · USB powered' : x.lvl ? ' · battery ' + x.lvl : x.bat >= 0 ? ' · ' + x.bat + ' %' : '';
   if (x.chg) t += ' · charging';
+  // v12.3: not connected, or nothing reported yet since it connected: the level from last time
+  if (!t && x.last >= 0) t = ' · last: ' + (x.last_lvl || x.last + ' %');
   return t;
 }
 
-const LOCK = { on: ['Starting…', ['STARTING', 'RUNNING']], shutdown: ['Shutting down…', ['STOPPING', 'OFF']], off: ['Off', ['OFF']] };
+const LOCK = { on: ['Starting…', ['STARTING', 'RUNNING'], 'on'], shutdown: ['Shutting down…', ['STOPPING', 'OFF'], 'off'], off: ['Off', ['OFF'], ''] };
 async function act(a) {
   $('msg').textContent = '';
-  if (LOCK[a]) lockPower(LOCK[a][0], LOCK[a][1]);   // at once, before the Pico answers
+  if (LOCK[a]) lockPower(...LOCK[a]);   // at once, before the Pico answers
   const r = await post('/api/' + a);
   if (!r || !r.ok) pending = null;
   $('msg').textContent = r && r.ok ? '' : 'Failed' + (r ? ' (' + r.status + ')' : '');

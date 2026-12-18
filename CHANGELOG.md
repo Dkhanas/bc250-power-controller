@@ -19,6 +19,17 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
 
+## v12.3.0 — 2026-12-18
+- **Last battery level of controllers that aren't connected**, on the phone page and in the Decky panel ("not connected ·
+  last: 70 %"). It's saved when a controller disconnects and survives restarts and power cuts. Each controller
+  shows it after it has been connected once with this version.
+- **Battery icon** next to each controller, on the page and in the Decky panel: filled to the level, red at 20 % or less,
+  faded for the level from last time.
+- Phone page: **Power on** and **Shut down** show a spinner while the console starts or shuts down.
+- Phone page: **light / dark switch** in the top right corner. Until you use it, the page follows the phone's setting.
+- Phone page: the controller list can be **sorted** (connected first, lowest battery first, name). The line under the state
+  now says how long the console has been on, instead of counting controllers. The Decky panel lists connected ones first. Not tested on real hardware yet.
+
 ## v12.2.0 — 2026-12-18
 **New: the Pico's settings in Game Mode**, with a Decky plugin. Not tested on real hardware yet. Needs Decky Loader and
 `steamos/install.sh` (it installs the plugin). Settings and paired controllers stay.

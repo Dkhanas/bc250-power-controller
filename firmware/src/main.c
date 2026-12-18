@@ -50,6 +50,7 @@ static state_t state = ST_OFF;
 static uint32_t state_since;
 static uint32_t psu_off_at;          // for BT wake cooldown
 static bool psu_was_ever_on;
+static uint32_t psu_on_at;           // v12.3: for "On for ..." on the web page
 
 // ------------------------------------------------------------------ helpers
 static inline uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
@@ -222,6 +223,7 @@ static void power_on(const char* why) {
     buzzer_play(SND_POWER_ON);    // same chirp however it was started (button, controller, web / HA)
     psu(true);
     psu_was_ever_on = true;
+    psu_on_at = now_ms();
     tpm_low_since = 0;
     set_state(ST_STARTING);
 }
@@ -421,6 +423,7 @@ void app_get_status(app_status_t* st) {
     st->state = state_name[state];
     st->psu = gpio_get(PIN_PSU);
     st->uptime_s = now_ms() / 1000;
+    st->on_s = st->psu ? (now_ms() - psu_on_at) / 1000 : 0;
     st->pairing = cyw43_ok && bt_pairing_active();
     auto_off_status(&st->auto_off_min, &st->auto_off_in_s);
     st->restarts = watchdog_hw->scratch[1];

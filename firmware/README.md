@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.2.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.3.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -695,3 +695,12 @@ Not tested on real hardware yet. The plugin is in [`../steamos/decky`](../steamo
   `net_usb_api()` in `src/net.c`, `log_task()` in `src/log.c`.
 - `/api/status`: `wifi.on` (Wi-Fi running now) and `sig` per controller (dBm, 0 = unknown; Xbox only).
 - Opening the log port shows one greeting line that isn't stored in the log. `h` still prints the help.
+
+## v12.3 changes (18 Dec 2026) - last battery level of disconnected controllers
+Not tested on real hardware yet.
+- When a controller disconnects, its battery level is saved with the controller's entry (key guard table, in two bytes
+  that were spare, so saved controllers stay). It's written only if the level changed. The page and the Decky panel show
+  `last: ...` while it isn't connected, and also right after connecting, until it reports its level.
+- Not saved if the power is cut while it is connected, or if it reported nothing (Switch Pro, 8BitDo, on the cable):
+  then the older level stays.
+- `/api/status`, per controller: `last` (%, -1 = unknown) and `last_lvl` (Xbox: full / medium / low / critical).

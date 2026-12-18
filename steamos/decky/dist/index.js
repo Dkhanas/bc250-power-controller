@@ -81,6 +81,18 @@ function IconBase(props) {
 // THIS FILE IS AUTO GENERATED
 function FaPowerOff (props) {
   return GenIcon({"attr":{"viewBox":"0 0 512 512"},"child":[{"tag":"path","attr":{"d":"M400 54.1c63 45 104 118.6 104 201.9 0 136.8-110.8 247.7-247.5 248C120 504.3 8.2 393 8 256.4 7.9 173.1 48.9 99.3 111.8 54.2c11.7-8.3 28-4.8 35 7.7L162.6 90c5.9 10.5 3.1 23.8-6.6 31-41.5 30.8-68 79.6-68 134.9-.1 92.3 74.5 168.1 168 168.1 91.6 0 168.6-74.2 168-169.1-.3-51.8-24.7-101.8-68.1-134-9.7-7.2-12.4-20.5-6.5-30.9l15.8-28.1c7-12.4 23.2-16.1 34.8-7.8zM296 264V24c0-13.3-10.7-24-24-24h-32c-13.3 0-24 10.7-24 24v240c0 13.3 10.7 24 24 24h32c13.3 0 24-10.7 24-24z"},"child":[]}]})(props);
+}function FaPlug (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 384 512"},"child":[{"tag":"path","attr":{"d":"M320,32a32,32,0,0,0-64,0v96h64Zm48,128H16A16,16,0,0,0,0,176v32a16,16,0,0,0,16,16H32v32A160.07,160.07,0,0,0,160,412.8V512h64V412.8A160.07,160.07,0,0,0,352,256V224h16a16,16,0,0,0,16-16V176A16,16,0,0,0,368,160ZM128,32a32,32,0,0,0-64,0v96h64Z"},"child":[]}]})(props);
+}function FaBatteryThreeQuarters (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48zm-144 96H96v128h320V192z"},"child":[]}]})(props);
+}function FaBatteryQuarter (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48zm-336 96H96v128h128V192z"},"child":[]}]})(props);
+}function FaBatteryHalf (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48zm-240 96H96v128h224V192z"},"child":[]}]})(props);
+}function FaBatteryFull (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48zm-48 96H96v128h416V192z"},"child":[]}]})(props);
+}function FaBatteryEmpty (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48z"},"child":[]}]})(props);
 }
 
 const getState = callable("get_state");
@@ -90,9 +102,24 @@ const AUTO_OFF = [[0, "Never"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 
 const SOUND = [[0, "Normal"], [1, "Quiet"], [2, "Off"]];
 const WIFI = [[1, "While the console is off"], [0, "Always"], [2, "Only when I turn it on"], [3, "Never"]];
 const options = (list) => list.map(([data, label]) => ({ data, label }));
+const LEVEL = { full: 100, medium: 70, low: 40, critical: 10 };
+// Faded = level from when it was last connected, red = 20 % or less
+function BatteryIcon({ c }) {
+    if (c.conn && c.usb)
+        return window.SP_REACT.createElement(FaPlug, null);
+    const old = !c.conn || (!c.lvl && c.bat < 0);
+    const p = old ? LEVEL[c.last_lvl ?? ""] ?? c.last ?? -1 : LEVEL[c.lvl] ?? c.bat;
+    if (p < 0)
+        return null;
+    const Icon = p > 85 ? FaBatteryFull : p > 60 ? FaBatteryThreeQuarters : p > 35 ? FaBatteryHalf : p > 10 ? FaBatteryQuarter : FaBatteryEmpty;
+    return window.SP_REACT.createElement(Icon, { size: "1.4em", color: p <= 20 ? "#f28b82" : undefined, opacity: old ? 0.5 : 1 });
+}
+// Connected first, then by name
+const sorted = (list) => [...list].sort((a, b) => Number(b.conn) - Number(a.conn) || a.name.localeCompare(b.name) || (a.addr < b.addr ? -1 : 1));
 function battery(c) {
+    const last = c.last !== undefined && c.last >= 0 ? "last: " + (c.last_lvl || c.last + " %") : "";
     if (!c.conn)
-        return "not connected";
+        return "not connected" + (last && " · " + last);
     const parts = [];
     if (c.usb)
         parts.push("cable");
@@ -100,6 +127,8 @@ function battery(c) {
         parts.push("battery " + c.lvl);
     else if (c.bat >= 0)
         parts.push(c.bat + " %");
+    else if (last)
+        parts.push(last);
     if (c.chg)
         parts.push("charging");
     if (c.sig)
@@ -198,8 +227,9 @@ function Content() {
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Controllers" },
             st.ctrls.length === 0 && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.Field, { label: "None paired yet" })),
-            st.ctrls.map((c) => (window.SP_REACT.createElement(DFL.PanelSectionRow, { key: c.addr },
-                window.SP_REACT.createElement(DFL.Field, { label: c.name, description: battery(c), focusable: true })))),
+            sorted(st.ctrls).map((c) => (window.SP_REACT.createElement(DFL.PanelSectionRow, { key: c.addr },
+                window.SP_REACT.createElement(DFL.Field, { label: c.name, description: battery(c), focusable: true },
+                    window.SP_REACT.createElement(BatteryIcon, { c: c }))))),
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", disabled: st.pair.active, description: st.pair.active ? "Put the new controller in pairing mode now." : undefined, onClick: () => run("pair", "Pairing didn't start. Try again.") }, st.pair.active ? `Waiting for a controller… ${st.pair.left} s` : "Pair a new controller"))),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Power" },
