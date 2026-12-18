@@ -75,8 +75,9 @@ Top view, latch towards the wall, **PCB v9 / v12** (pin 1 at the FRONT end; meas
       [  1  3.3V     ]  [ 13  3.3V     ]
             FRONT (open side)
 ```
-`*` = used by the board. 5 V standby is the **4th pin from the back in the Pico-side row**; with the PSU on mains
-(and off) only that pin reads +5 V. PCB v10 / v11 had this picture upside down (12 V on GND): never use them.
+`*` = used by the board. 5 V standby is the **4th pin from the back in the Pico-side row**; with the PSU in
+standby (mains on, not started) it reads +5 V. Pin 16 (PS_ON, latch row) also reads ~3–5 V, because the PSU pulls it up;
+the 12V, 5V and 3.3V pins read about 0 V. PCB v10 / v11 had this picture upside down (12 V on GND): never use them.
 
 ---
 

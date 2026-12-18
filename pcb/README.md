@@ -40,7 +40,9 @@ everything else on it worked): 5 V standby is on the
 | 15 GND (black) | wall-side row, 10th (3rd from the front) | lane beside the wall row → J3 pin 4 → row 29 → J1 GND → Pico GND |
 | 16 PS_ON (green) | wall-side row, 9th (4th from the front) | channel between the rows → Q1 collector |
 
-All-black modular cables: check with a multimeter (black probe on the PSU case): only the 5VSB pin reads ~5 V while the PSU is off.
+All-black modular cables: check with a multimeter (black probe on the PSU case), PSU in standby (mains on, not started).
+Two pins read high: **5VSB (pin 9)** ~5 V, and **PS_ON (pin 16)** ~3–5 V, because the PSU pulls it up. Don't mix them up:
+5VSB is in the Pico-side row (4th from the back), PS_ON in the wall-side / latch row (4th from the front).
 
 ## v12 (6 Nov 2026)
 - v9's ATX pin order (confirmed with the real PSU cable) with v11's spaced-out front headers.
@@ -57,8 +59,9 @@ All-black modular cables: check with a multimeter (black probe on the PSU case):
 - Trace widths: 1.0 mm for GND / 5VSB / VSYS / 12V, 0.4–0.6 mm for signals.
 
 ## Before first power-up
-Plug the PSU cable in (PSU off): pad 9 must read +5 V to GND, every other ATX pad 0 V.
-Then Pico VSYS (2nd pin from the USB end, left row) ≈ 4.7 V and 3V3 (5th pin) = 3.3 V.
+Pico out, BC-250 not connected. Plug the PSU cable in, PSU in standby (mains on, not started): pad 9 must read +5 V to GND.
+Pad 16 (PS_ON) also reads ~3–5 V, which is normal. The 12V, 5V and 3.3V pads must read about 0 V.
+Then put the Pico in: VSYS (2nd pin from the USB end, left row) ≈ 4.7 V and 3V3 (5th pin) = 3.3 V.
 
 ## History
 - v2–v5 (18 Oct): narrower board, J1 to the front, headers in one row, J2 joins the row.
