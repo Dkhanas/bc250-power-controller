@@ -104,6 +104,7 @@
 // v12.1.2: a Bluetooth LE controller (Xbox) counts as gone after this long without a signal (BTstack: 720 ms).
 // Longer = rides out short gaps; during a gap the last buttons / sticks stay as they were.
 #define BT_LE_LINK_TIMEOUT_MS   4000
+#define BT_LE_BATTERY_PERIOD_MS 300000   // v12.3.1: how often its battery level is read
 #define BT_LE_RSSI_PERIOD_MS    5000   // how often its signal strength is measured (status line, log when it drops)
 // v12: outside the pairing window the Pico doesn't search for new controllers (no BR/EDR inquiry) and the BLE scan
 // (bonded Xbox controllers reconnect through it) runs at window / interval, in 0.625 ms units: 30 ms every 300 ms.

@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.3.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.3.1.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -704,3 +704,10 @@ Not tested on real hardware yet.
 - Not saved if the power is cut while it is connected, or if it reported nothing (Switch Pro, 8BitDo, on the cable):
   then the older level stays.
 - `/api/status`, per controller: `last` (%, -1 = unknown) and `last_lvl` (Xbox: full / medium / low / critical).
+
+### Fix: Xbox battery never showed (v12.3.1)
+Seen on the real Pico: an Xbox controller (PID 0b13, firmware 5.9) connected for minutes, battery unknown. The v11 fix
+decodes report 4, which only older controller firmware (Classic Bluetooth) sends. Over Bluetooth LE the level is in the
+standard Battery Service: the Pico reads characteristic 0x2A19 once the controller is ready and then every 5 min
+(`BT_LE_BATTERY_PERIOD_MS`). It is an exact %, so the page shows `70 %` instead of `battery medium`, and 20 % or less gives
+the low-battery warning. Other Bluetooth LE controllers with a Battery Service work too. Log: `... battery 70 %`.

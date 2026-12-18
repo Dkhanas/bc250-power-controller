@@ -814,6 +814,7 @@ typedef struct {
     int8_t rssi, rssi_min;     // dBm, 0 = not measured yet
     uint32_t changed_at;
     int bat;                   // last battery level in %, -1 = unknown
+    uint32_t bat_at;           // v12.3.1: battery last asked for, 0 = not yet
 } le_link_t;
 static le_link_t lel[MAX_PADS] = {[0 ... MAX_PADS - 1] = {.h = HCI_CON_HANDLE_INVALID}};
 
@@ -863,6 +864,35 @@ static void lel_down(hci_con_handle_t h, uint8_t reason) {
     l->h = HCI_CON_HANDLE_INVALID;
 }
 
+// v12.3.1: over Bluetooth LE the battery isn't in the controller's own reports (that was Xbox firmware before 5.x), it
+// is in the standard "Battery Level" characteristic (0x2A19, in %), which has to be read.
+#define UUID_BATTERY_LEVEL 0x2A19
+
+static void lel_battery_handler(uint8_t packet_type, uint16_t channel, uint8_t* packet, uint16_t size) {
+    ARG_UNUSED(channel);
+    ARG_UNUSED(size);
+    if (packet_type != HCI_EVENT_PACKET) return;
+    if (hci_event_packet_get_type(packet) == GATT_EVENT_QUERY_COMPLETE) {
+        uint8_t st = gatt_event_query_complete_get_att_status(packet);
+        // "attribute not found" also ends a good read
+        if (st && st != ATT_ERROR_ATTRIBUTE_NOT_FOUND) logi("bc250: battery level not read, status 0x%02x\n", st);
+        return;
+    }
+    if (hci_event_packet_get_type(packet) != GATT_EVENT_CHARACTERISTIC_VALUE_QUERY_RESULT) return;
+    hci_con_handle_t h = gatt_event_characteristic_value_query_result_get_handle(packet);
+    le_link_t* l = h == HCI_CON_HANDLE_INVALID ? NULL : lel_find(h);
+    if (!l || gatt_event_characteristic_value_query_result_get_value_length(packet) < 1) return;
+    int pct = gatt_event_characteristic_value_query_result_get_value(packet)[0];
+    if (pct < 1 || pct > 100) return;   // 0 with a running controller = not known (e.g. no battery, on the cable)
+    for (int s = 0; s < MAX_PADS; s++) {
+        if (!pads[s].used || bd_addr_cmp(pads[s].mac, l->addr) != 0) continue;
+        pads[s].battery = (uint8_t)(1 + (pct * 250 + 99) / 100);   // same scale as the other controllers, gives pct back
+        pads[s].bat_level = 0;                                     // an exact %, not one of the four steps
+    }
+    if (l->bat != pct) logi("bc250: %s battery %d %%\n", bd_addr_to_str(l->addr), pct);
+    l->bat = pct;
+}
+
 static void lel_task(uint32_t t) {
     static uint32_t last;
     if (t - last < BT_LE_RSSI_PERIOD_MS) return;
@@ -887,6 +917,11 @@ static void lel_task(uint32_t t) {
             continue;   // signal next time
         }
         gap_read_rssi(l->h);
+        if (!l->bat_at || t - l->bat_at >= BT_LE_BATTERY_PERIOD_MS) {   // busy = try again next time
+            if (gatt_client_read_value_of_characteristics_by_uuid16(lel_battery_handler, l->h, 0x0001, 0xFFFF,
+                                                                    UUID_BATTERY_LEVEL) == ERROR_CODE_SUCCESS)
+                l->bat_at = t ? t : 1;
+        }
     }
 }
 

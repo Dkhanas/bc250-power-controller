@@ -19,6 +19,11 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
 
+## v12.3.1 — 2026-12-18
+- **Fixed: the battery of Xbox controllers never showed.** Over Bluetooth LE (controller firmware 5.x) the level isn't in the
+  controller's reports; the Pico now reads it, in %, a few seconds after connecting and every 5 minutes. Not tested on
+  real hardware yet.
+
 ## v12.3.0 — 2026-12-18
 - **Last battery level of controllers that aren't connected**, on the phone page and in the Decky panel ("not connected ·
   last: 70 %"). It's saved when a controller disconnects and survives restarts and power cuts. Each controller
