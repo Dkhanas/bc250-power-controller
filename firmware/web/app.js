@@ -20,6 +20,13 @@ function post(path, form) {
   }
   return api(path, o);
 }
+// v12.5.2: GET with a time limit. Without it, requests sent while the Pico's Wi-Fi is off hang for minutes and use up the
+// browser's connections, so the page stayed "Not reachable" after the Pico was back, until it was reloaded.
+async function getJson(path, ms) {
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), ms || 4000);
+  try { return await (await fetch(path, { cache: 'no-store', signal: ctl.signal })).json(); }
+  finally { clearTimeout(timer); }
+}
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function $(id) { return document.getElementById(id); }
 
@@ -70,9 +77,12 @@ async function saveNow(form, msgId) {
   $(msgId).textContent = r && r.ok ? 'Saved ✓' : (j.msg || 'Failed' + (r ? ' (' + r.status + ')' : ''));
   return r && r.ok;
 }
-function bars(rssi) {   // dBm -> ▂▄▆█ (empty bars as ▁)
-  const n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : rssi >= -85 ? 1 : 0;
-  return '▂▄▆█'.split('').map((c, i) => i < n ? c : '▁').join('');
+// Signal strength as four little bars, the same icon on every page
+function signal(rssi) {
+  const n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
+  let t = '<svg class="sig" viewBox="0 0 16 12" role="img" aria-label="signal ' + n + ' of 4">';
+  for (let i = 0; i < 4; i++) t += '<rect x="' + i * 4 + '" y="' + (9 - i * 3) + '" width="3" height="' + (3 + i * 3) + '" rx="1"' + (i < n ? '' : ' opacity=".3"') + '/>';
+  return t + '</svg>';
 }
 function signalWord(rssi) { return rssi >= -55 ? 'excellent' : rssi >= -65 ? 'good' : rssi >= -75 ? 'fair' : rssi >= -85 ? 'weak' : 'very weak'; }
 function duration(s) {

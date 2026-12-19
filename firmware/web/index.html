@@ -106,16 +106,21 @@ function lockPower(text, want, btn) {
   $('state').textContent = text;
 }
 
+let asking = false;     // v12.5.2: one status request at a time
+let playing = false;    // last answer: console on, and the Pico's Wi-Fi goes off while it is
 async function update() {
+  if (asking) return;
+  asking = true;
   let s;
-  try { s = await (await fetch('/api/status', { cache: 'no-store' })).json(); }
+  try { s = await getJson('/api/status'); }
   catch (e) {
     if (Date.now() < startUntil) return;
     $('state').textContent = 'Not reachable';
-    $('summary').textContent = '';
+    $('summary').textContent = playing ? 'Normal while the console is on: the Pico\'s Wi-Fi is off then. This page comes back by itself.' : '';
     power('none');
     return;
-  }
+  } finally { asking = false; }
+  playing = (s.state === 'RUNNING' || s.state === 'STARTING') && !!s.wifi && s.wifi.mode === 1;
 
   if (pending && (pending.want.includes(s.state) || Date.now() > pending.until)) pending = null;
   const booting = !pending && (s.state === 'STARTING' || (s.state === 'RUNNING' && s.ready === false));
@@ -232,17 +237,10 @@ for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) $('pw')
 $('pw').addEventListener('contextmenu', e => e.preventDefault());   // phones: no menu on a long press
 $('pw').addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat) holdStart(); });
 $('pw').addEventListener('keyup', e => { if (e.key === ' ') holdEnd(); });
-// Signal strength as four little bars
-function signal(rssi) {
-  const n = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1;
-  let t = '<svg class="sig" viewBox="0 0 16 12" role="img" aria-label="signal ' + n + ' of 4">';
-  for (let i = 0; i < 4; i++) t += '<rect x="' + i * 4 + '" y="' + (9 - i * 3) + '" width="3" height="' + (3 + i * 3) + '" rx="1"' + (i < n ? '' : ' opacity=".3"') + '/>';
-  return t + '</svg>';
-}
 // v11: one-line health summary (details on Settings -> Status). v12.5: small, under the title; a problem is a red card.
 async function health() {
   let d;
-  try { d = await (await fetch('/api/diag', { cache: 'no-store' })).json(); } catch (e) { return; }
+  try { d = await getJson('/api/diag'); } catch (e) { return; }
   const parts = [];
   if (d.warn.length) parts.push(d.warn[0] + (d.warn.length > 1 ? ' (+' + (d.warn.length - 1) + ' more)' : ''));
   else {
@@ -258,6 +256,8 @@ update();
 health();
 setInterval(update, 2000);
 setInterval(health, 10000);
+// back on this tab / phone unlocked: ask at once
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { update(); health(); } });
 </script>
 </body>
 </html>

@@ -23,11 +23,11 @@
 <script>
 const STATES = { OFF: 'Off', STARTING: 'Starting', RUNNING: 'On', STOPPING: 'Shutting down' };
 function rows(id, list) {
-  $(id).innerHTML = list.map(([k, v]) => '<div class="kv"><span>' + esc(k) + '</span><span>' + esc(v) + '</span></div>').join('');
+  $(id).innerHTML = list.map(([k, v, icon]) => '<div class="kv"><span>' + esc(k) + '</span><span>' + (icon || '') + esc(v) + '</span></div>').join('');
 }
 async function load() {
   let d;
-  try { d = await (await fetch('/api/diag', { cache: 'no-store' })).json(); }
+  try { d = await getJson('/api/diag'); }
   catch (e) { $('msg').textContent = 'Not reachable'; return; }
   $('warns').style.display = d.warn.length ? '' : 'none';
   $('warns').innerHTML = d.warn.map(w => '<div class="bad">' + esc(w) + '</div>').join('');
@@ -42,7 +42,7 @@ async function load() {
     ['Pairing keys restored', b.keys_restored]]);
   const w = d.wifi;
   rows('wifi', [['Mode', WIFI_MODES[w.mode] || ''], ['Network', w.setup ? 'setup hotspot (BC250-setup)' : (w.ssid || 'none saved')]]
-    .concat(w.up ? [['Address', w.ip], ['Signal', bars(w.rssi) + ' ' + signalWord(w.rssi) + ' (' + w.rssi + ' dBm)']] : []));
+    .concat(w.up ? [['Address', w.ip], ['Signal', signalWord(w.rssi) + ' (' + w.rssi + ' dBm)', signal(w.rssi)]] : []));
   $('hacard').style.display = '';
   rows('ha', [['Home Assistant', !d.mqtt.on ? 'off' : !d.mqtt.set ? 'on, no broker set' : d.mqtt.connected ? 'connected' : 'not connected']]);
   const z = d.buzzer || {};

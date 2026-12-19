@@ -37,6 +37,13 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
 
+## v12.5.2 — 2026-12-20
+- **Fixed: the page could stay "Not reachable" after the console switched off, until you reloaded it.** It now comes back by
+  itself a few seconds after the Pico's Wi-Fi is back, and at once when you return to the tab.
+- While the console is on and the Pico's Wi-Fi is off for that reason, the page says so instead of only "Not reachable".
+- Wi-Fi signal: the same bars icon on every page (Status, Wi-Fi, first setup); the network dropdown shows it as a word.
+- Tested in a browser with a simulated Pico, not on real hardware yet.
+
 ## v12.5.1 — 2026-12-19
 - Wi-Fi mode "Only while the console is off": Wi-Fi now goes off **only once the console has fully started** (+ 15 s), also
   when it was switched on with the button or a controller. Run `steamos/install.sh` again too. Without its "ready" signal,

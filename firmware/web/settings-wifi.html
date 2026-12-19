@@ -66,7 +66,7 @@ function fill(list) {
   if (cur.ssid && !seen[cur.ssid]) names.unshift(cur.ssid);
   sel.innerHTML = names.map(n => {
     const x = seen[n];
-    const tag = x ? '  ' + bars(x.rssi) + (x.lock ? ' 🔒' : '') : '  (not in range)';
+    const tag = x ? ' · ' + signalWord(x.rssi) + (x.lock ? ' 🔒' : '') : '  (not in range)';
     return '<option value="' + esc(n) + '">' + esc(n) + tag + (n === cur.ssid ? ' · current' : '') + '</option>';
   }).join('') + '<option value="__other">Other network…</option>';
   sel.value = cur.ssid || (names[0] || '__other');
@@ -87,8 +87,8 @@ async function load() {
   $('wnow').textContent = cur.ssid ? 'Saved network: ' + cur.ssid : 'No network saved';
   try {
     const d = await (await fetch('/api/diag', { cache: 'no-store' })).json();
-    if (d.wifi.up) $('wnow').textContent = 'Connected to ' + cur.ssid + ' · ' + d.wifi.ip + ' · signal ' +
-      signalWord(d.wifi.rssi) + ' ' + bars(d.wifi.rssi) + ' (' + d.wifi.rssi + ' dBm)';
+    if (d.wifi.up) $('wnow').innerHTML = 'Connected to ' + esc(cur.ssid) + ' · ' + esc(d.wifi.ip) + ' · <span style="white-space:nowrap">' +
+      signal(d.wifi.rssi) + signalWord(d.wifi.rssi) + ' (' + d.wifi.rssi + ' dBm)</span>';
   } catch (e) {}
   $('mode').value = String(cur.wifi_mode);
   modeHelp();

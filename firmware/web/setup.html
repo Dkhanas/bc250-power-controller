@@ -71,7 +71,7 @@ async function load() {
       d.className = 'net';
       d.dataset.ssid = n.ssid;
       d.innerHTML = '<div class="grow">' + esc(n.ssid) + '</div><span class="mut">' + (n.lock ? '🔒 ' : '') +
-        (n.rssi > -60 ? '▂▄▆' : n.rssi > -75 ? '▂▄' : '▂') + '</span>';
+        signal(n.rssi) + '</span>';
       d.onclick = () => pick(n);
       $('nets').appendChild(d);
     });
