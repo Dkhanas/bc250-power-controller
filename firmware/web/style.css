@@ -71,3 +71,8 @@ pre.log{background:var(--card);border-radius:14px;padding:12px;font:12px/1.45 ui
 #theme svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
 .head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}.head h2{margin:0}
 .head select{width:auto;padding:6px 8px;font-size:14px;color:var(--mut)}.head option{background:var(--card);color:var(--fg)}
+.drop{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);background:transparent;color:var(--fg);font-weight:400;text-align:left}
+.drop::after{content:"";width:7px;height:7px;margin:-4px 3px 0;border:solid var(--mut);border-width:0 2px 2px 0;transform:rotate(45deg);flex:none}.drop[aria-expanded=true]::after{margin-top:4px;transform:rotate(225deg)}
+.drop .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.drop>.mut,.net>.mut{flex:none}
+#netlist{margin-top:8px}button.net{background:transparent;color:var(--fg);font-weight:400;text-align:left}button.net .grow{min-width:0;overflow-wrap:anywhere}
+.nets{max-height:296px;overflow-y:auto;overscroll-behavior:contain;margin:0 -4px 8px;padding:1px 4px;scrollbar-width:thin}.nets .net:last-child{margin-bottom:1px}

@@ -37,6 +37,11 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
 
+## v12.5.3 — 2026-12-20
+- Wi-Fi page: "Network" now opens a list with the same signal bars as on the other pages: yours first, then the
+  strongest. With many networks it scrolls, here and in the first setup (before: a browser dropdown that could only show the signal as a word).
+- Tested in a browser with a simulated Pico, not on real hardware yet.
+
 ## v12.5.2 — 2026-12-20
 - **Fixed: the page could stay "Not reachable" after the console switched off, until you reloaded it.** It now comes back by
   itself a few seconds after the Pico's Wi-Fi is back, and at once when you return to the tab.

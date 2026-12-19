@@ -13,8 +13,11 @@
   <h1>Wi-Fi</h1>
   <div class="card">
     <div class="mut" id="wnow"></div>
-    <label for="net">Network</label>
-    <select id="net" onchange="netChanged()"><option value="">Loading…</option></select>
+    <label id="netlabel">Network</label>
+    <div id="netpick">
+      <button type="button" class="drop" id="netbtn" aria-expanded="false" aria-controls="netlist" aria-describedby="netlabel">Loading…</button>
+      <div id="netlist" role="group" aria-labelledby="netlabel" style="display:none"></div>
+    </div>
     <div id="manual" style="display:none"><label for="ssid">Network name</label><input id="ssid" autocomplete="off" autocapitalize="none"></div>
     <label for="pass">Password</label>
     <div class="pw"><input id="pass" type="password" autocomplete="new-password" placeholder="unchanged">
@@ -37,12 +40,44 @@
 <script src="/app.js"></script>
 <script>
 let cur = {};
-function netChanged() {
-  const v = $('net').value;
-  $('manual').style.display = v === '__other' ? 'block' : 'none';
-  $('pass').placeholder = (v === cur.ssid) ? 'unchanged' : '';
-  if (v !== cur.ssid) dirty = true;
+// v12.5.3: our own dropdown instead of <select>, which can't show the signal icon. net = chosen network, '' = other.
+let net = null, nets = null;   // nets: scan result by name, strongest first (null = still looking)
+function netIcons(n) {
+  const x = nets && nets[n];
+  return x ? '<span class="mut">' + (x.lock ? '🔒 ' : '') + signal(x.rssi) + '</span>'
+    : nets ? '<span class="mut">' + (Object.keys(nets).length < 16 ? 'not in range' : 'weak or not in range') + '</span>' : '';   // the Pico sends the 16 strongest
 }
+function drawNets() {
+  $('netbtn').innerHTML = '<span class="grow">' + (net === null ? 'Choose a network' : net === '' ? 'Other network…' : esc(net)) + '</span>' +
+    (net ? netIcons(net) : '');
+  const names = Object.keys(nets || {}).filter(n => n !== cur.ssid);
+  if (cur.ssid) names.unshift(cur.ssid);   // the current one first
+  const row = (n, html) => '<button type="button" class="net' + (n === net ? ' sel' : '') + '" aria-pressed="' + (n === net) + '" data-n="' + esc(n) + '">' + html + '</button>';
+  $('netlist').innerHTML = '<div class="nets">' + names.map(n => row(n, '<span class="grow">' + esc(n) +
+    (n === cur.ssid ? ' <span class="mut">· current</span>' : '') + '</span>' + netIcons(n))).join('') +
+    (nets ? '' : '<div class="mut" style="padding:4px 12px 12px">Looking for networks…</div>') + '</div>' +
+    row('', '<span class="grow">Other network…</span>');
+  $('manual').style.display = net === '' ? 'block' : 'none';
+  $('pass').placeholder = net && net === cur.ssid ? 'unchanged' : net && nets && nets[net] && !nets[net].lock ? 'not needed' : '';
+}
+function openNets(on) {
+  $('netlist').style.display = on ? 'block' : 'none';
+  $('netbtn').setAttribute('aria-expanded', on);
+  const box = document.querySelector('.nets'), s = on && box && box.querySelector('.sel');
+  if (s) box.scrollTop = s.offsetTop - box.offsetTop - 60;   // the chosen one in view
+}
+$('netbtn').onclick = () => openNets($('netlist').style.display === 'none');
+$('netlist').onclick = e => {
+  const b = e.target.closest('[data-n]');
+  if (!b) return;
+  net = b.dataset.n;
+  if (net !== cur.ssid) dirty = true;
+  drawNets();
+  openNets(false);
+  (net === '' ? $('ssid') : $('netbtn')).focus();
+};
+$('netpick').addEventListener('keydown', e => { if (e.key === 'Escape') { openNets(false); $('netbtn').focus(); } });
+document.addEventListener('click', e => { if (!e.composedPath().includes($('netpick'))) openNets(false); });
 function togglePw() {
   const p = $('pass'), show = p.type === 'password';
   p.type = show ? 'text' : 'password';
@@ -59,19 +94,9 @@ async function loadNets() {
   } catch (e) { fill([]); }
 }
 function fill(list) {
-  const sel = $('net');
-  const seen = {};
-  list.forEach(n => { if (!seen[n.ssid]) seen[n.ssid] = n; });
-  const names = Object.keys(seen);
-  if (cur.ssid && !seen[cur.ssid]) names.unshift(cur.ssid);
-  sel.innerHTML = names.map(n => {
-    const x = seen[n];
-    const tag = x ? ' · ' + signalWord(x.rssi) + (x.lock ? ' 🔒' : '') : '  (not in range)';
-    return '<option value="' + esc(n) + '">' + esc(n) + tag + (n === cur.ssid ? ' · current' : '') + '</option>';
-  }).join('') + '<option value="__other">Other network…</option>';
-  sel.value = cur.ssid || (names[0] || '__other');
-  netChanged();
-  dirty = false;
+  nets = {};
+  list.slice().sort((a, b) => b.rssi - a.rssi).forEach(n => { if (!nets[n.ssid]) nets[n.ssid] = n; });
+  drawNets();   // keeps what was chosen while it was still looking
 }
 const HELP = {
   '2': 'Off normally. To use this page: console off, hold the case button 8 s until the LED stays lit, release. Wi-Fi then stays on until the page has not been used for 30 min. Home Assistant only works while it is on.',
@@ -84,6 +109,8 @@ function modeChanged() { modeHelp(); saveNow({ wifi_mode: $('mode').value }, 'mo
 async function load() {
   cur = await loadSettings('msg');
   if (!cur) return;
+  net = cur.ssid || null;
+  drawNets();
   $('wnow').textContent = cur.ssid ? 'Saved network: ' + cur.ssid : 'No network saved';
   try {
     const d = await (await fetch('/api/diag', { cache: 'no-store' })).json();
@@ -95,8 +122,7 @@ async function load() {
   loadNets();
 }
 async function save() {
-  const v = $('net').value;
-  const f = { ssid: v === '__other' ? $('ssid').value.trim() : v, pass: $('pass').value };
+  const f = { ssid: net === '' ? $('ssid').value.trim() : net, pass: $('pass').value };
   if (!f.ssid) { $('msg').className = 'bad'; $('msg').textContent = 'Choose or type a network.'; return; }
   if (await saveSettings(f, 'save', 'msg')) { $('pass').value = ''; markClean(); }
 }
