@@ -1,24 +1,26 @@
 #!/bin/bash
-# BC-250 power controller - SteamOS side, one-time setup (re-run to update).
+# BC-250 power controller - console side, one-time setup (re-run to update).
+# For SteamOS, Bazzite, CachyOS, Fedora, Arch and other distros with systemd. Part 6 is only done on SteamOS.
 #   curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash
 #   ... | sudo bash -s check     show what is installed and working (no changes)
 #   ... | sudo bash -s remove    remove everything this script installed
 #
-# Installs (all under /etc, which SteamOS updates keep):
+# Installs (all under /etc, which system updates keep):
 #   1. Case button / auto-off = full shutdown (Desktop and Game Mode):
 #      - sleep masked (sleep froze the BC-250; it would also turn the power key into sleep)
 #      - logind HandlePowerKey=poweroff:  /etc/systemd/logind.conf.d/zz-bc250.conf
-#      - KDE and Steam hold the power key, so a listener catches the Pico's key directly:
+#      - KDE, GNOME and Steam hold the power key, so a listener catches the Pico's key directly:
 #        /etc/bc250/powerkey.py + /etc/systemd/system/bc250-powerkey.service
 #   2. Pico log port without sudo, always at /dev/bc250:  /etc/udev/rules.d/70-bc250.rules
 #   3. `bc250` command (log, status, pair, autooff, wifi ...):  /etc/bc250/bc250, on PATH via ~/.bashrc
+#      (SteamOS) or the link /usr/local/bin/bc250 (other distros: any shell, e.g. CachyOS' fish)
 #   4. SSH keep-awake: while SSH is in use (not just open), or after `bc250 awake 2h`, tells the Pico "busy" every
 #      minute (firmware v11 auto-off):
 #      /etc/bc250/bc250-busy.sh + /etc/systemd/system/bc250-busy.service
 #   5. Monitor: temps, fans, GPU clock (5 s) and memory/disk stalls, swap, GPU clock dips (1 s) -> ~/bc250-logs
 #      (`bc250 temps`, `bc250 report`, `bc250 stutters`):
 #      /etc/bc250/bc250-monitor.py + /etc/systemd/system/bc250-monitor.service
-#   6. Faster startup (~3 s): systemd-udev-settle masked (the toolkit's CU service pulls it in, it holds up the boot
+#   6. SteamOS only. Faster startup (~3 s): systemd-udev-settle masked (the toolkit's CU service pulls it in, it holds up the boot
 #      for ~6 s), and the GPU governor waits for the GPU instead of crashing and retrying after 5 s:
 #      /etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf
 #      Boot logo kept until the TV shows the GPU's picture (~4 s; else a black screen, and Steam's startup movie is cut):
@@ -28,10 +30,16 @@
 set -e
 ACTION="${1:-install}"
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
-USER_NAME="${SUDO_USER:-deck}"
-[ "$USER_NAME" = root ] && USER_NAME=deck
+command -v systemctl >/dev/null && [ -d /run/systemd/system ] || { echo "This needs a distro with systemd."; exit 1; }
+USER_NAME="${SUDO_USER:-root}"
+if [ "$USER_NAME" = root ]; then   # started from a root shell: take the first normal user (deck on SteamOS)
+    USER_NAME="$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $3, $1 }' | sort -n | head -n1 | cut -d' ' -f2)"
+fi
 USER_HOME="$(getent passwd "$USER_NAME" | cut -d: -f6)"
-[ -n "$USER_HOME" ] || USER_HOME="/home/$USER_NAME"
+[ -n "$USER_NAME" ] && [ -n "$USER_HOME" ] || { echo "No normal user found. Run it with sudo as your own user."; exit 1; }
+OS_ID="$(. /etc/os-release 2>/dev/null; echo "${ID:-unknown}")"
+OS_NAME="$(. /etc/os-release 2>/dev/null; echo "${PRETTY_NAME:-${NAME:-Linux}}")"
+is_steamos() { [ "$OS_ID" = steamos ]; }
 
 D=/etc/bc250
 LOGIND_CONF=/etc/systemd/logind.conf.d/zz-bc250.conf
@@ -47,6 +55,7 @@ GOV_DROPIN="$GOV_DROPIN_DIR/bc250-boot.conf"
 SPLASH_UNIT=/etc/systemd/system/bc250-splash-hold.service
 OLD_THERMAL_UNIT=bc250-thermal-log.service   # older per-user thermal logger, replaced by the monitor
 BASHRC="$USER_HOME/.bashrc"
+CMD_LINK=/usr/local/bin/bc250   # not on SteamOS: /usr is read-only there
 DECKY_PLUGINS="$USER_HOME/homebrew/plugins"
 PLUGIN_FILES="plugin.json package.json main.py dist/index.js"
 PATH_LINE='[ -d /etc/bc250 ] && case ":$PATH:" in *:/etc/bc250:*) ;; *) PATH="$PATH:/etc/bc250" ;; esac   # bc250 power controller'
@@ -57,7 +66,7 @@ info() { printf '  - %s\n' "$*"; }
 
 # ------------------------------------------------------------------ check
 do_check() {
-    echo "BC-250 power controller - SteamOS side:"
+    echo "BC-250 power controller - console side ($OS_NAME):"
     if [ "$(systemctl is-enabled sleep.target 2>/dev/null || true)" = masked ]; then ok "sleep masked"
     else bad "sleep not masked (the power key could put the board to sleep, and sleep froze it)"; fi
     if grep -q 'HandlePowerKey=poweroff' "$LOGIND_CONF" 2>/dev/null; then ok "logind: power key = power off"
@@ -73,7 +82,9 @@ do_check() {
         info "Pico log port not there right now (normal while a controller is connected, with firmware before v12.1)"
     fi
     if [ -x "$D/bc250" ]; then ok "bc250 command installed"; else bad "bc250 command missing"; fi
-    if grep -qF '# bc250 power controller' "$BASHRC" 2>/dev/null; then
+    if [ "$CMD_LINK" -ef "$D/bc250" ]; then
+        ok "bc250 on PATH ($CMD_LINK)"
+    elif grep -qF '# bc250 power controller' "$BASHRC" 2>/dev/null; then
         ok "bc250 on PATH for $USER_NAME (new terminals)"
     else
         bad "bc250 not on PATH for $USER_NAME (use $D/bc250, or re-run the installer)"
@@ -88,13 +99,20 @@ do_check() {
     else
         bad "monitor not running (journalctl -u bc250-monitor -n 20)"
     fi
-    if [ "$(systemctl is-enabled "$SETTLE" 2>/dev/null || true)" = masked ] && [ -f "$GOV_DROPIN" ]; then
-        ok "faster startup set (udev-settle skipped, GPU governor waits for the GPU)"
+    command -v sensors >/dev/null || info "'sensors' not found: install lm_sensors to log temperatures and fans"
+    grep -qs '^nct66' /sys/class/hwmon/hwmon*/name ||
+        info "no fan sensor chip (nct6686) visible, so no fan speeds: its driver isn't loaded"
+    if ! is_steamos; then
+        info "faster startup and boot logo hold: SteamOS only, not used here"
     else
-        bad "faster startup not set (re-run the installer)"
+        if [ "$(systemctl is-enabled "$SETTLE" 2>/dev/null || true)" = masked ] && [ -f "$GOV_DROPIN" ]; then
+            ok "faster startup set (udev-settle skipped, GPU governor waits for the GPU)"
+        else
+            bad "faster startup not set (re-run the installer)"
+        fi
+        if systemctl is-enabled --quiet bc250-splash-hold 2>/dev/null; then ok "boot logo kept until the TV shows a picture"
+        else bad "boot logo hold not set (re-run the installer)"; fi
     fi
-    if systemctl is-enabled --quiet bc250-splash-hold 2>/dev/null; then ok "boot logo kept until the TV shows a picture"
-    else bad "boot logo hold not set (re-run the installer)"; fi
     if [ ! -d "$DECKY_PLUGINS" ]; then
         info "Decky Loader not installed, so no BC-250 panel in Game Mode (optional)"
     elif [ -f "$DECKY_PLUGINS/bc250/dist/index.js" ]; then
@@ -108,12 +126,13 @@ do_check() {
 # ------------------------------------------------------------------ remove
 do_remove() {
     systemctl disable --now bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1 || true
-    systemctl unmask "$SETTLE" >/dev/null 2>&1 || true
+    if is_steamos; then systemctl unmask "$SETTLE" >/dev/null 2>&1 || true; fi
     systemctl disable bc250-splash-hold >/dev/null 2>&1 || true
     rm -f "$SPLASH_UNIT"
     rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
     rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" "$OLD_SUSPEND_DROPIN" /etc/bc250-busy.sh \
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
+    if [ "$(readlink "$CMD_LINK" 2>/dev/null || true)" = "$D/bc250" ]; then rm -f "$CMD_LINK"; fi
     rmdir "$D" /etc/systemd/system/systemd-suspend.service.d 2>/dev/null || true
     [ -f "$BASHRC" ] && sed -i '/# bc250 power controller$/d' "$BASHRC"
     if [ -d "$DECKY_PLUGINS/bc250" ]; then
@@ -155,6 +174,48 @@ install_plugin() {
     if [ "$changed" = 1 ]; then systemctl try-restart plugin_loader >/dev/null 2>&1 || true; fi
 }
 
+# ------------------------------------------------------------------ SteamOS startup (part 6)
+# Only on SteamOS, where it was measured. Elsewhere something may need udev-settle (LVM, ZFS ...), and the boot logo
+# hold would only cost 4 s.
+steamos_startup() {
+    # Faster startup. Both parts belong together: without the settle wait the governor starts before the GPU is
+    #    ready. Masking (not editing the toolkit's unit) also holds when the toolkit writes its unit again; its CU
+    #    service waits for the GPU by itself. Takes effect at the next start.
+    systemctl mask "$SETTLE" >/dev/null 2>&1 || true
+    mkdir -p "$GOV_DROPIN_DIR"
+    cat > "$GOV_DROPIN" <<'EOF'
+# BC-250 faster startup: wait for the GPU (up to 10 s), retry after 1 s. Installed by steamos/install.sh.
+[Unit]
+StartLimitIntervalSec=0
+
+[Service]
+ExecStartPre=/usr/bin/bash -c 'for _ in {1..100}; do compgen -G "/dev/dri/renderD*" >/dev/null && exit 0; sleep 0.1; done; exit 0'
+RestartSec=1
+EOF
+    # the same fix made by hand earlier (override.conf): drop it only if it holds nothing else
+    if [ -f "$GOV_DROPIN_DIR/override.conf" ] &&
+       cmp -s <(grep -vE '^(#|$)' "$GOV_DROPIN") <(grep -vE '^(#|$)' "$GOV_DROPIN_DIR/override.conf"); then
+        rm -f "$GOV_DROPIN_DIR/override.conf"
+    fi
+    # keep the boot logo until the GPU drives the screen, + 4 s for the TV to sync. Without it the logo stops before
+    # the GPU is ready: black screen, and the TV is still syncing while Steam's startup movie plays.
+    cat > "$SPLASH_UNIT" <<'EOF'
+[Unit]
+Description=BC-250: keep the boot logo until the TV shows a picture
+Before=plymouth-deactivate.service plymouth-quit.service sddm.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+TimeoutStartSec=20
+ExecStart=/usr/bin/bash -c 'for _ in {1..100}; do grep -q amdgpu /proc/fb && break; sleep 0.1; done; sleep 4'
+
+[Install]
+WantedBy=graphical.target
+EOF
+    systemctl enable bc250-splash-hold >/dev/null 2>&1 || true   # enable only: it runs at the next start
+}
+
 # ------------------------------------------------------------------ install
 do_install() {
     mkdir -p "$D" "$(dirname "$LOGIND_CONF")" "$(dirname "$UDEV_RULE")" "$(dirname "$UNIT")"
@@ -166,7 +227,7 @@ do_install() {
     printf '[Login]\nHandlePowerKey=poweroff\nPowerKeyIgnoreInhibited=yes\n' > "$LOGIND_CONF"   # zz-: wins over suspendbutton.conf
     cat > "$D/powerkey.py" <<'PYEOF'
 #!/usr/bin/env python3
-# Shut down when the Pico power controller sends KEY_POWER (bypasses KDE/Steam).
+# Shut down when the Pico power controller sends KEY_POWER (bypasses KDE/GNOME/Steam).
 import os, select, struct, subprocess
 NAME = "BC-250 Power Controller"
 FMT = "llHHi"; SZ = struct.calcsize(FMT)
@@ -231,7 +292,7 @@ bc250 net              network status
 bc250 bt-restart       restart Bluetooth (controllers drop for a few seconds)
 bc250 clear            clear the log
 bc250 send TEXT        send any log-port command
-bc250 check            check the SteamOS side (sudo)
+bc250 check            check the console side (sudo)
 
 bc250 temps            temperatures, fans, GPU clock, free memory now
 bc250 report [D] [load]  temperature / fan summary, last D days (load = only while gaming)
@@ -309,7 +370,10 @@ EOF
             -o "$D/install.sh" 2>/dev/null || true
     fi
     chmod 644 "$D/install.sh" 2>/dev/null || true
-    if [ -f "$BASHRC" ] || [ -d "$USER_HOME" ]; then
+    if ! is_steamos && { [ ! -e "$CMD_LINK" ] || [ "$CMD_LINK" -ef "$D/bc250" ]; } &&
+       mkdir -p "$(dirname "$CMD_LINK")" 2>/dev/null && ln -sfn "$D/bc250" "$CMD_LINK" 2>/dev/null; then
+        :
+    elif [ -f "$BASHRC" ] || [ -d "$USER_HOME" ]; then
         grep -qF '# bc250 power controller' "$BASHRC" 2>/dev/null || {
             echo "$PATH_LINE" >> "$BASHRC"
             chown "$USER_NAME": "$BASHRC" 2>/dev/null || true
@@ -367,7 +431,7 @@ if [ "${1:-}" = status ]; then   # for `bc250 awake`
     exit 0
 fi
 # After a start: tell the Pico when the console is ready (its page shows "Starting..." until then, firmware v12.5): SSH works
-# and Steam's startup animation begins on the TV. No animation within ANIM_WAIT s after SSH (Desktop Mode, a Steam update):
+# (only if the SSH server is switched on; many distros have it off) and Steam's startup animation begins on the TV. No animation within ANIM_WAIT s after that (Desktop Mode, a Steam update):
 # ready anyway. Sent a few times, because the USB port goes away for a moment when a controller connects. In the
 # background: `busy` goes on.
 ANIM_WAIT=30
@@ -378,12 +442,19 @@ animation_started() {   # $1 = size of the log when we started: only newer lines
     [ "$(log_size)" -lt "$from" ] && from=0   # Steam began a new file
     tail -c "+$((from + 1))" "$STEAM_LOG" 2>/dev/null | grep -aq 'seamless boot.*present'
 }
+ssh_up() {   # listening, or not switched on at all (then there is nothing to wait for)
+    [ -n "$(ss -Hltn '( sport = :22 )' 2>/dev/null)" ] && return 0
+    local u
+    for u in sshd.service sshd.socket ssh.service ssh.socket; do
+        systemctl is-enabled --quiet "$u" 2>/dev/null && return 1
+    done
+    return 0
+}
 tell_ready() {
     local port=/dev/bc250 sent=0 ssh_at="" from
     from=$(log_size)
     for _ in {1..120}; do
-        if [ -e "$port" ] && [ -n "$(ip route show default 2>/dev/null)" ] &&
-           [ -n "$(ss -Hltn '( sport = :22 )' 2>/dev/null)" ]; then
+        if [ -e "$port" ] && [ -n "$(ip route show default 2>/dev/null)" ] && ssh_up; then
             [ -n "$ssh_at" ] || ssh_at=$SECONDS
             if ! animation_started "$from" && [ $((SECONDS - ssh_at)) -lt "$ANIM_WAIT" ]; then sleep 1; continue; fi
             printf '\nready\n' | timeout 5 tee "$port" >/dev/null 2>&1 && sent=$((sent + 1))
@@ -423,7 +494,7 @@ EOF
 """
 BC-250 monitor: logs temperatures, fans, GPU clock and power every 5 s, and memory/disk stalls,
 swap and GPU clock every second, into ~/bc250-logs. Installed by the power controller's
-steamos/install.sh as the bc250-monitor service (starts at boot, kept across SteamOS updates).
+steamos/install.sh as the bc250-monitor service (starts at boot, kept across system updates).
 
   bc250 temps                   current values once
   bc250 report [DAYS] [load]    temperature / fan summary (load = only time under GPU load)
@@ -866,42 +937,7 @@ EOF
         info "old thermal logger ($OLD_THERMAL_UNIT) replaced by the monitor"
     fi
 
-    # 6. faster startup. Both parts belong together: without the settle wait the governor starts before the GPU is
-    #    ready. Masking (not editing the toolkit's unit) also holds when the toolkit writes its unit again; its CU
-    #    service waits for the GPU by itself. Takes effect at the next start.
-    systemctl mask "$SETTLE" >/dev/null 2>&1 || true
-    mkdir -p "$GOV_DROPIN_DIR"
-    cat > "$GOV_DROPIN" <<'EOF'
-# BC-250 faster startup: wait for the GPU (up to 10 s), retry after 1 s. Installed by steamos/install.sh.
-[Unit]
-StartLimitIntervalSec=0
-
-[Service]
-ExecStartPre=/usr/bin/bash -c 'for _ in {1..100}; do compgen -G "/dev/dri/renderD*" >/dev/null && exit 0; sleep 0.1; done; exit 0'
-RestartSec=1
-EOF
-    # the same fix made by hand earlier (override.conf): drop it only if it holds nothing else
-    if [ -f "$GOV_DROPIN_DIR/override.conf" ] &&
-       cmp -s <(grep -vE '^(#|$)' "$GOV_DROPIN") <(grep -vE '^(#|$)' "$GOV_DROPIN_DIR/override.conf"); then
-        rm -f "$GOV_DROPIN_DIR/override.conf"
-    fi
-    # keep the boot logo until the GPU drives the screen, + 4 s for the TV to sync. Without it the logo stops before
-    # the GPU is ready: black screen, and the TV is still syncing while Steam's startup movie plays.
-    cat > "$SPLASH_UNIT" <<'EOF'
-[Unit]
-Description=BC-250: keep the boot logo until the TV shows a picture
-Before=plymouth-deactivate.service plymouth-quit.service sddm.service
-
-[Service]
-Type=oneshot
-RemainAfterExit=yes
-TimeoutStartSec=20
-ExecStart=/usr/bin/bash -c 'for _ in {1..100}; do grep -q amdgpu /proc/fb && break; sleep 0.1; done; sleep 4'
-
-[Install]
-WantedBy=graphical.target
-EOF
-    systemctl enable bc250-splash-hold >/dev/null 2>&1 || true   # enable only: it runs at the next start
+    if is_steamos; then steamos_startup; fi   # 6.
 
     systemctl daemon-reload
     systemctl enable bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1

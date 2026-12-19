@@ -1,6 +1,6 @@
-# SteamOS side: one-time setup
+# Console side: one-time setup (SteamOS, Bazzite, CachyOS ...)
 
-One command on the BC-250 sets up everything the power controller needs from SteamOS. If you use
+One command on the BC-250 sets up everything the power controller needs from the system. If you use
 `bc250-steamos-setup.sh`, it runs this for you (local copy by default, `--pico-online` for this GitHub version). In Desktop Mode open Konsole
 (or connect over SSH) and paste:
 ```
@@ -8,21 +8,34 @@ curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/mast
 ```
 `sudo` needs a password: set one once with `passwd` if you have none. It ends with a check list.
 
-Everything goes into `/etc` (and one line in `~/.bashrc`), which SteamOS updates keep. Pico firmware updates don't
+Everything goes into `/etc` (plus one line in `~/.bashrc` on SteamOS, or the link `/usr/local/bin/bc250` elsewhere), which
+system updates keep. Pico firmware updates don't
 touch it. So it's a one-time step; run the same command again to update it.
 
 | What | Why | Files |
 |---|---|---|
-| **Case button = full shutdown** | Sleep is masked (it froze the BC-250), logind's power key = power off, and because KDE and Steam hold the power key, a small listener catches the Pico's key directly. So a short press of the case button (or the firmware's auto-off) really shuts down, in Desktop and Game Mode, and the Pico then switches the PSU off. | `/etc/systemd/logind.conf.d/zz-bc250.conf`, `/etc/bc250/powerkey.py`, `/etc/systemd/system/bc250-powerkey.service`, sleep targets masked |
+| **Case button = full shutdown** | Sleep is masked (it froze the BC-250), logind's power key = power off, and because KDE, GNOME and Steam hold the power key, a small listener catches the Pico's key directly. So a short press of the case button (or the firmware's auto-off) really shuts down, in Desktop and Game Mode, and the Pico then switches the PSU off. | `/etc/systemd/logind.conf.d/zz-bc250.conf`, `/etc/bc250/powerkey.py`, `/etc/systemd/system/bc250-powerkey.service`, sleep targets masked |
 | **Log port without sudo** | The Pico's log port is always `/dev/bc250` and your user can use it directly. | `/etc/udev/rules.d/70-bc250.rules` |
-| **`bc250` command** | Shortcuts for the log port, see below. | `/etc/bc250/bc250` (on PATH via `~/.bashrc`) |
+| **`bc250` command** | Shortcuts for the log port, see below. | `/etc/bc250/bc250` (on PATH via `~/.bashrc` on SteamOS, `/usr/local/bin/bc250` elsewhere) |
 | **SSH keep-awake** | While you use SSH, tells the Pico "busy" every minute, so *Turn off when not used* (firmware v11) doesn't shut the console down under you. A connection that is only open stops counting 15 minutes after the last thing you typed or copied (an SSH client set to send keep-alives always counts). For a long job you leave alone: `bc250 awake 2h`. | `/etc/bc250/bc250-busy.sh`, `/etc/systemd/system/bc250-busy.service` |
 | **Monitor** | Logs temperatures, fans, GPU clock and power every 5 s, and memory/disk stalls, swap and GPU clock every second, so stutters and fan noise can be traced afterwards (`bc250 report`, `bc250 stutters`). Replaces the older per-user `bc250-thermal-log` logger and keeps its CSV format. | `/etc/bc250/bc250-monitor.py`, `/etc/systemd/system/bc250-monitor.service`, logs in `~/bc250-logs` |
 | **Decky plugin** | The Pico's settings in Game Mode, see below. Only if Decky Loader is installed. | `~/homebrew/plugins/bc250` |
-| **Faster startup** | Saves about 3 s. Skips `systemd-udev-settle` (the toolkit's CU service pulls it in and it held up the boot for ~6 s) and lets the GPU governor wait for the GPU instead of crashing and retrying after 5 s. | `systemd-udev-settle` masked, `/etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf` |
-| **Boot logo without the long black screen** | Keeps the boot logo until the GPU drives the screen, plus 4 s for the TV to sync, so Steam's startup movie plays from the start with sound. Game Mode starts about 4 s later, so it uses up what "Faster startup" saves. One ~4 s black moment stays while the TV syncs. Change `sleep 4` in the file for a faster TV. | `/etc/systemd/system/bc250-splash-hold.service` |
+| **Faster startup** (SteamOS only) | Saves about 3 s. Skips `systemd-udev-settle` (the toolkit's CU service pulls it in and it held up the boot for ~6 s) and lets the GPU governor wait for the GPU instead of crashing and retrying after 5 s. | `systemd-udev-settle` masked, `/etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf` |
+| **Boot logo without the long black screen** (SteamOS only) | Keeps the boot logo until the GPU drives the screen, plus 4 s for the TV to sync, so Steam's startup movie plays from the start with sound. Game Mode starts about 4 s later, so it uses up what "Faster startup" saves. One ~4 s black moment stays while the TV syncs. Change `sleep 4` in the file for a faster TV. | `/etc/systemd/system/bc250-splash-hold.service` |
 
-## Full BC-250 setup: `bc250-steamos-setup.sh`
+## Which systems
+`install.sh` works out the system by itself; the command is the same everywhere. It needs systemd and Python 3.
+
+| | SteamOS | Bazzite, CachyOS, Fedora, Arch, others |
+|---|---|---|
+| Case button, log port, `bc250`, SSH keep-awake, monitor, Decky plugin | yes | yes |
+| Faster startup, boot logo hold | yes | no: they fix SteamOS boot problems |
+| `bc250-steamos-setup.sh` (below) | yes | no: use your distro's BC-250 guide for the GPU governor and drivers |
+
+Only SteamOS has been tested on a real BC-250 so far. The folder is called `steamos` so that old links keep working.
+Fan speeds in `bc250 temps` need the board's sensor driver (`nct6686` in `sensors`); without it those columns stay empty.
+
+## Full BC-250 setup: `bc250-steamos-setup.sh` (SteamOS only)
 The script for the whole board lives here too: Preview channel, AIC8800D80 Wi-Fi/BT driver, GPU governor,
 rpf16rj toolkit, undervolt (`uv`, `gpu`), audio, lock, `verify`, and the after-update routine. It runs this
 `install.sh` (the one next to it) in `pico`, `finish` and `post-update`. Nothing is copied into your home folder:
@@ -49,7 +62,7 @@ bc250 net              network status
 bc250 bt-restart       restart Bluetooth
 bc250 clear            clear the log
 bc250 send TEXT        any other log-port command
-bc250 check            check the SteamOS side
+bc250 check            check the console side
 ```
 
 These work any time (they only read the monitor's logs):

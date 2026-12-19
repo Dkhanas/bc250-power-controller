@@ -4,6 +4,9 @@ Firmware versions are the `v…` tags; each GitHub Release shows the section of 
 How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired controllers and settings survive an update.
 
 ## Unreleased (SteamOS side)
+- `steamos/install.sh` is now made for **Bazzite, CachyOS, Fedora, Arch and other systemd distros** too, not only SteamOS
+  (not yet tested on a real BC-250 there). The startup changes stay SteamOS-only, `bc250` works in every shell, and the page
+  no longer waits for SSH when the SSH server is switched off.
 - `steamos/install.sh` now also installs the **monitor** (`bc250-monitor` service): temperatures, fans, GPU clock and
   power every 5 s, plus memory/disk stalls, swap and GPU clock every second, into `~/bc250-logs`.
   New commands: `bc250 temps`, `bc250 report [days] [load]`, `bc250 stutters [days]`.

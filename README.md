@@ -1,9 +1,9 @@
 # BC-250 power controller
 
-A small board that gives an AMD BC-250 (running SteamOS) a real power button and Bluetooth controller wake-up.
+A small board that gives an AMD BC-250 (running SteamOS, Bazzite or another systemd Linux) a real power button and Bluetooth controller wake-up.
 A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 
-- **Case button** short press: PSU on (the BC-250 auto-boots) / clean SteamOS shutdown (USB power key)
+- **Case button** short press: PSU on (the BC-250 auto-boots) / clean shutdown (USB power key)
 - **Case button held 5 s:** force the PSU off
 - **Wi-Fi (optional):** a phone page / home-screen icon (`http://bc250.local`): power on, shut down, your controllers
   with battery, pair new ones, forget old ones. **Home Assistant** via MQTT (separate firmware file). Set up from your phone in a minute.
@@ -30,7 +30,7 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 | [`pcb/`](pcb/) | Printed board, v12: KiCad project, Gerbers for JLCPCB / PCBWay / Aisler, notes |
 | [`perfboard/`](perfboard/) | Test board on a 70×90 mm perfboard: hole-by-hole map |
 | [`.github/workflows/`](.github/workflows/) | Automatic firmware build on GitHub; a version tag (`v9`) publishes a Release with the `.uf2` files |
-| [`steamos/`](steamos/README.md) | SteamOS setup, one command: case button = full shutdown, `bc250` command, log port without sudo, SSH keep-awake, monitor (temperatures, stutters). Also `bc250-steamos-setup.sh`, the full BC-250 SteamOS setup / after-update script |
+| [`steamos/`](steamos/README.md) | Console setup (SteamOS, Bazzite, CachyOS ...), one command: case button = full shutdown, `bc250` command, log port without sudo, SSH keep-awake, monitor (temperatures, stutters). Also `bc250-steamos-setup.sh`, the full BC-250 SteamOS setup / after-update script |
 | [`docs/`](docs/) | Build plan (wiring to the BC-250, SteamOS settings, mounting) and [pin drawings](docs/pinout.md) of every connector |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release notes: what's new, fixed and known issues in each firmware and PCB version |
 | [`bom.csv`](bom.csv) | Parts list for both boards (opens in Excel; GitHub shows it as a table) |
@@ -41,7 +41,7 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
    onto the `RP2350` drive and leave it plugged in for 10 s (from v12 one file for everyone: Home Assistant and the
    optional buzzer are switched on in Settings).
    Later versions: from the phone page, Settings → Firmware (see [`firmware/README.md`](firmware/README.md#flash-it)).
-2. **BC-250:** AUTO_PWRON jumper on pins 1–2. **SteamOS, once:** in Konsole run
+2. **BC-250:** AUTO_PWRON jumper on pins 1–2. **On the console, once** (SteamOS, Bazzite, CachyOS ...): in a terminal run
    `curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash`
    (case button = full shutdown in Desktop and Game Mode, `bc250` command; see [`steamos/`](steamos/README.md)).
    `bc250-steamos-setup.sh` users (now in [`steamos/`](steamos/README.md)): it runs this itself (`pico`, `finish`, `post-update`).
