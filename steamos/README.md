@@ -81,7 +81,11 @@ Nothing listed but it still hitched = most likely shader compilation. Logs: `~/b
 Game Mode: **...** button, plug icon, **BC-250**. Needs [Decky Loader](https://decky.xyz) and firmware v12.2 or newer.
 Shows the controllers (battery, Xbox signal) and temperatures, pairs a new controller, and changes "Turn off when not
 used", sounds, Wi-Fi and Home Assistant on/off. It talks to the Pico over USB (`/dev/bc250`), so the Pico's Wi-Fi can be
-off. While the panel is open, `bc250 log` in a terminal misses lines, because both read the same port.
+off. While the panel is open, `bc250 log` in a terminal misses lines, because both read the same port. (Closed, the plugin
+still asks the Pico for the time left about every 4 minutes.)
+
+**Turn off when not used:** the top of the panel shows the time left, and a message appears on the TV **10, 5 and 1 minute**
+before the console turns off, also over a game. Any controller button keeps it on. Game Mode only, not in Desktop Mode.
 
 Source: `steamos/decky` (`main.py` = USB part, `src/index.tsx` = panel). `dist/index.js` is the built panel and is
 committed, so the BC-250 needs no Node. After changing `src/`: `npm install && npm run check && npm run build`.

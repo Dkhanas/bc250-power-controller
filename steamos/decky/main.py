@@ -16,6 +16,11 @@ import time
 import tty
 import urllib.parse
 
+try:
+    import decky   # only there inside Decky Loader
+except ImportError:
+    decky = None
+
 PORT = os.environ.get("BC250_PORT", "/dev/bc250")
 HOME = os.environ.get("DECKY_USER_HOME") or os.path.expanduser("~")
 LOGS = os.environ.get("BC250_LOG_DIR") or os.path.join(HOME, "bc250-logs")   # written by bc250-monitor
@@ -123,17 +128,68 @@ def temps():
         return None
 
 
+class AutoOffWarner:
+    """Decides when to say on the TV that the Pico will turn the console off, and when to ask the Pico again.
+
+    The Pico isn't asked all the time: the time left can only run down or jump back up (console used), so the next
+    question is due when the next step could be reached. MAX_WAIT is for a setting changed meanwhile.
+    """
+    STEPS = (10, 5, 1)   # minutes
+    MAX_WAIT = 240
+
+    def __init__(self):
+        self.done = None   # last step shown in this countdown
+
+    def check(self, left, limit):
+        """left = seconds (-1 = not counting), limit = the setting in minutes -> (step to show or None, seconds to wait)"""
+        if left < 0 or not limit:
+            self.done = None
+            return None, 60
+        if self.done is not None and left > self.done * 60 + 5:   # used again: a new countdown
+            self.done = None
+        steps = [m for m in self.STEPS if m < limit]   # set to 10 min: no "10 minutes" right after the last use
+        show = None
+        due = min((m for m in steps if left <= m * 60), default=None)
+        if due is not None and (self.done is None or due < self.done):
+            self.done = due
+            if left > due * 60 - 40:   # seen too late (port was busy): the text would be wrong, wait for the next step
+                show = due
+        nxt = max((m * 60 for m in steps if m * 60 < left), default=None)
+        return show, 20 if nxt is None else min(self.MAX_WAIT, left - nxt + 0.5)
+
+
 class Plugin:
+    async def _warn_task(self):
+        warner = AutoOffWarner()
+        while True:
+            wait = 20   # no answer (USB re-plugged, or `bc250 log` is reading the port): try again soon
+            try:
+                status, _ = await self._request("status")
+                if status:
+                    auto = status.get("auto_off") or {}
+                    show, wait = warner.check(auto.get("in", -1), auto.get("min", 0))
+                    if show and decky:
+                        await decky.emit("auto_off_warning", show)
+            except Exception as e:   # must never end this task
+                if decky:
+                    decky.logger.warning("auto-off warning: %s", e)
+            await asyncio.sleep(wait)
+
     async def _main(self):
         self.pico = Pico()
+        self.warn = asyncio.create_task(self._warn_task())
         try:
             while True:
                 await asyncio.sleep(2)
                 await asyncio.to_thread(self.pico.close_if_idle, IDLE_CLOSE_S)
         finally:
+            self.warn.cancel()
             self.pico.close_if_idle(0)
 
     async def _unload(self):
+        warn = getattr(self, "warn", None)
+        if warn:
+            warn.cancel()
         pico = getattr(self, "pico", None)
         if pico:
             await asyncio.to_thread(pico.close_if_idle, 0)

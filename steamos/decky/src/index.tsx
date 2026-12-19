@@ -1,4 +1,4 @@
-import { callable, definePlugin, toaster } from "@decky/api";
+import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import {
   ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, ToggleField,
 } from "@decky/ui";
@@ -135,6 +135,13 @@ function Content() {
 
   return (
     <>
+      {cfg.auto_off > 0 && left >= 0 && <PanelSection>
+        <PanelSectionRow>
+          <Field label={left <= 60 ? `Turns off in ${left} s` : `Turns off in ${Math.ceil(left / 60)} min`}
+            description="if not used. Any controller button starts the time over." focusable><FaPowerOff /></Field>
+        </PanelSectionRow>
+      </PanelSection>}
+
       <PanelSection title="Controllers">
         {st.ctrls.length === 0 && <PanelSectionRow><Field label="None paired yet" /></PanelSectionRow>}
         {sorted(st.ctrls).map((c) => (
@@ -152,7 +159,6 @@ function Content() {
       <PanelSection title="Power">
         <PanelSectionRow>
           <DropdownItem label="Turn off when not used" rgOptions={auto} selectedOption={cfg.auto_off}
-            description={cfg.auto_off && left >= 0 ? `Turns off in ${Math.max(1, Math.ceil(left / 60))} min without use` : undefined}
             onChange={(o) => change("auto_off", o.data)} />
         </PanelSectionRow>
       </PanelSection>
@@ -197,8 +203,23 @@ function Content() {
   );
 }
 
-export default definePlugin(() => ({
-  name: "BC-250",
-  content: <Content />,
-  icon: <FaPowerOff />,
-}));
+// Sent by main.py 10, 5 and 1 min before the Pico turns the console off
+function autoOffWarning(min: number) {
+  toaster.toast({
+    title: `Turning off in ${min} ${min === 1 ? "minute" : "minutes"}`,
+    body: "Press any controller button to stay on.",
+    icon: <FaPowerOff />,
+    duration: min === 1 ? 20000 : 10000,
+    critical: min === 1,
+  });
+}
+
+export default definePlugin(() => {
+  addEventListener<[min: number]>("auto_off_warning", autoOffWarning);
+  return {
+    name: "BC-250",
+    content: <Content />,
+    icon: <FaPowerOff />,
+    onDismount() { removeEventListener<[min: number]>("auto_off_warning", autoOffWarning); },
+  };
+});

@@ -16,6 +16,8 @@ if (api._version != API_VERSION) {
     console.warn(`[@decky/api] Requested API version ${API_VERSION} but the running loader only supports version ${api._version}. Some features may not work.`);
 }
 const callable = api.callable;
+const addEventListener = api.addEventListener;
+const removeEventListener = api.removeEventListener;
 const toaster = api.toaster;
 const definePlugin = (fn) => {
     return (...args) => {
@@ -224,6 +226,10 @@ function Content() {
     const left = st.auto_off.in;
     const ha = cfg.mqtt_host !== "";
     return (window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
+        cfg.auto_off > 0 && left >= 0 && window.SP_REACT.createElement(DFL.PanelSection, null,
+            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.Field, { label: left <= 60 ? `Turns off in ${left} s` : `Turns off in ${Math.ceil(left / 60)} min`, description: "if not used. Any controller button starts the time over.", focusable: true },
+                    window.SP_REACT.createElement(FaPowerOff, null)))),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Controllers" },
             st.ctrls.length === 0 && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.Field, { label: "None paired yet" })),
@@ -234,7 +240,7 @@ function Content() {
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", disabled: st.pair.active, description: st.pair.active ? "Put the new controller in pairing mode now." : undefined, onClick: () => run("pair", "Pairing didn't start. Try again.") }, st.pair.active ? `Waiting for a controller… ${st.pair.left} s` : "Pair a new controller"))),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Power" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.DropdownItem, { label: "Turn off when not used", rgOptions: auto, selectedOption: cfg.auto_off, description: cfg.auto_off && left >= 0 ? `Turns off in ${Math.max(1, Math.ceil(left / 60))} min without use` : undefined, onChange: (o) => change("auto_off", o.data) }))),
+                window.SP_REACT.createElement(DFL.DropdownItem, { label: "Turn off when not used", rgOptions: auto, selectedOption: cfg.auto_off, onChange: (o) => change("auto_off", o.data) }))),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Sounds" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.DropdownItem, { label: "Buzzer", rgOptions: options(SOUND), selectedOption: cfg.sound, disabled: !cfg.buzzer.usable, description: cfg.buzzer.usable ? undefined : "No buzzer connected", onChange: (o) => change("sound", o.data) })),
@@ -253,10 +259,24 @@ function Content() {
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.Field, { label: "Pico firmware", description: st.version, focusable: true })))));
 }
-var index = definePlugin(() => ({
-    name: "BC-250",
-    content: window.SP_REACT.createElement(Content, null),
-    icon: window.SP_REACT.createElement(FaPowerOff, null),
-}));
+// Sent by main.py 10, 5 and 1 min before the Pico turns the console off
+function autoOffWarning(min) {
+    toaster.toast({
+        title: `Turning off in ${min} ${min === 1 ? "minute" : "minutes"}`,
+        body: "Press any controller button to stay on.",
+        icon: window.SP_REACT.createElement(FaPowerOff, null),
+        duration: min === 1 ? 20000 : 10000,
+        critical: min === 1,
+    });
+}
+var index = definePlugin(() => {
+    addEventListener("auto_off_warning", autoOffWarning);
+    return {
+        name: "BC-250",
+        content: window.SP_REACT.createElement(Content, null),
+        icon: window.SP_REACT.createElement(FaPowerOff, null),
+        onDismount() { removeEventListener("auto_off_warning", autoOffWarning); },
+    };
+});
 
 export { index as default };

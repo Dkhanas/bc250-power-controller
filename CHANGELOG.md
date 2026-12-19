@@ -4,6 +4,9 @@ Firmware versions are the `v…` tags; each GitHub Release shows the section of 
 How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired controllers and settings survive an update.
 
 ## Unreleased (SteamOS side)
+- Decky plugin 1.1.0: a **message on the TV 10, 5 and 1 minute before *Turn off when not used* switches the console off**,
+  and the time left at the top of the panel. Run `steamos/install.sh` again; no new Pico firmware needed.
+  Not tested on the real console yet.
 - Fixed: after a long time off, Game Mode could start twice (screen goes away for ~15 s, like a restart). SteamOS gives it
   only 5 s to start; `steamos/install.sh` now allows 30 s.
 - `steamos/install.sh` is now made for **Bazzite, CachyOS, Fedora, Arch and other systemd distros** too, not only SteamOS
