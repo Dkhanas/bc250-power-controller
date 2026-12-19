@@ -18,6 +18,8 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
   black screen and the cut-off Steam startup movie that came with the faster startup; Game Mode starts ~4 s later.
 - `/dev/bc250` is now found by the port's name, so it also works while a controller is connected (firmware v12.1+).
 - New: `steamos/decky`, the Decky plugin; installed and updated by `install.sh` if Decky Loader is there.
+- Fixed: the monitor logged no GPU clock (and `bc250 stutters` said "0.0 h under GPU load") when it started before the GPU
+  was ready, which the faster startup made common.
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
 

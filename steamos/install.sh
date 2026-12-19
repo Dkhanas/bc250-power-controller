@@ -506,6 +506,8 @@ def perf_forever():
     fh, fh_day, writer = None, None, None
     nxt = time.monotonic()
     while True:
+        if not freq_file or not busy_file:   # started before amdgpu was ready: look again
+            freq_file, busy_file = find_gpu()
         cur = {"mem": read_psi("memory"), "io": read_psi("io"), "cpu": read_psi("cpu"), "vm": read_vmstat()}
         if prev is not None:
             def d(kind, key, div=1000):
