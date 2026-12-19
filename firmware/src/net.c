@@ -45,6 +45,7 @@ static bool forced_off;            // v12: turned off with the controller combo 
 
 static bool console_on;            // for WIFI_MODE_WHILE_OFF
 static uint32_t console_on_at;
+static uint32_t start_hold_until;  // v12.5: switched on from the page: Wi-Fi on until then (0 = no)
 
 static uint32_t now_ms_net(void) { return to_ms_since_boot(get_absolute_time()); }
 
@@ -69,6 +70,18 @@ void net_console_on(bool on) {
     if (on != console_on) forced_off = false;   // v12: the mode takes over again
     if (on && !console_on) console_on_at = now_ms_net();
     console_on = on;
+    if (!on) start_hold_until = 0;
+}
+
+void net_started_from_page(void) {
+    start_hold_until = now_ms_net() + READY_WAIT_MS + WIFI_WHILE_OFF_GRACE_MS;
+    if (!start_hold_until) start_hold_until = 1;
+}
+
+void net_console_ready(void) {   // long enough for the page to see it
+    if (!start_hold_until) return;
+    start_hold_until = now_ms_net() + WIFI_WHILE_OFF_GRACE_MS;
+    if (!start_hold_until) start_hold_until = 1;
 }
 
 static bool req_active(uint32_t t) { return req_until && (int32_t)(t - req_until) < 0; }
@@ -79,7 +92,9 @@ static bool wifi_allowed(uint32_t t) {
     if (req_active(t)) return true;
     switch (settings.wifi_mode) {
         case WIFI_MODE_ALWAYS: return true;
-        case WIFI_MODE_WHILE_OFF: return !console_on || t - console_on_at < WIFI_WHILE_OFF_GRACE_MS;
+        case WIFI_MODE_WHILE_OFF:
+            return !console_on || ms_since(t, console_on_at) < WIFI_WHILE_OFF_GRACE_MS ||
+                   (start_hold_until && (int32_t)(t - start_hold_until) < 0);
         default: return false;
     }
 }
@@ -406,10 +421,13 @@ settings_done:
     // connecting, failed or not started yet
     bool failed = (ls == CYW43_LINK_FAIL || ls == CYW43_LINK_NONET || ls == CYW43_LINK_BADAUTH);
     if (failed && w_deadline) {
-        printf("bc250: wifi: failed (%s) - retrying in 30 s\n",
-               ls == CYW43_LINK_BADAUTH ? "wrong password" : ls == CYW43_LINK_NONET ? "network not found" : "error");
+        // v12.5: in the first minute try again soon (the first search after a start often misses the network)
+        uint32_t wait = ls != CYW43_LINK_BADAUTH && ms_since(t, sta_fail_since) < 60000 ? 3000 : 30000;
+        printf("bc250: wifi: failed (%s) - retrying in %lu s\n",
+               ls == CYW43_LINK_BADAUTH ? "wrong password" : ls == CYW43_LINK_NONET ? "network not found" : "error",
+               (unsigned long)(wait / 1000));
         w_deadline = 0;
-        w_retry_at = t + 30000;
+        w_retry_at = t + wait;
     } else if (w_deadline && (int32_t)(t - w_deadline) >= 0) {
         printf("bc250: wifi: no connection after 30 s - retrying\n");
         w_deadline = 0;
@@ -441,8 +459,8 @@ static int status_json(char* b, int n) {
     app_status_t s;
     app_get_status(&s);
     int k = snprintf(b, (size_t)n,
-                     "{\"power\":\"%s\",\"state\":\"%s\",\"uptime\":%lu,\"on_s\":%lu,\"pairing\":%s,\"controllers\":%d,\"battery\":",
-                     s.psu ? "ON" : "OFF", s.state, (unsigned long)s.uptime_s, (unsigned long)s.on_s, s.pairing ? "true" : "false", s.pads);
+                     "{\"power\":\"%s\",\"state\":\"%s\",\"ready\":%s,\"uptime\":%lu,\"on_s\":%lu,\"pairing\":%s,\"controllers\":%d,\"battery\":",
+                     s.psu ? "ON" : "OFF", s.state, s.ready ? "true" : "false", (unsigned long)s.uptime_s, (unsigned long)s.on_s, s.pairing ? "true" : "false", s.pads);
     if (s.battery_min >= 0) k += snprintf(b + k, (size_t)(n - k), "%d", s.battery_min);
     else k += snprintf(b + k, (size_t)(n - k), "null");
 
@@ -874,8 +892,6 @@ static int diag_json(char* b, int n) {
 static char resp[3072];   // response buffer (lwIP callbacks run one at a time; keeps it off the small stack)
 
 static void h_handle(hconn_t* c) {
-    if (req_active(now_ms_net())) req_until = now_ms_net() + WIFI_REQUEST_MS;   // in use: keep it on
-    if (!ap_on) app_note_use();   // v11: the page is open (it polls every 2 s) - no auto-off meanwhile
     char method[8] = "", path[48] = "";
     sscanf(c->req, "%7s %47s", method, path);
     char* q = strchr(path, '?');
@@ -883,6 +899,14 @@ static void h_handle(hconn_t* c) {
     bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
     const char* body = strstr(c->req, "\r\n\r\n");
     body = body ? body + 4 : "";
+
+    // Somebody is using the page: keeps Wi-Fi on and restarts the auto-off count (v11). v12.5: only opening a page and
+    // actions (POST) count, and `busy` from the SSH helper. The page refreshes itself with GET /api/...: that doesn't
+    // count, else a forgotten browser tab would keep the console on for good.
+    if (ap_on || post || strncmp(path, "/api/", 5) != 0 || strcmp(path, "/api/busy") == 0) {
+        if (req_active(now_ms_net())) req_until = now_ms_net() + WIFI_REQUEST_MS;
+        if (!ap_on) app_note_use();
+    }
 
     // Setup hotspot: everything that isn't for us goes to the setup page (phones then open it by themselves)
     if (ap_on && !host_is_me(c->req)) {

@@ -89,6 +89,8 @@ froze the board. It only removes its own files.
   rumbles a minute before the shutdown, and touching it keeps the console on.
 - SSH use is read from the connections to port 22 (`ss`: time since the last incoming data), checked every 60 s. The limit is
   `SSH_IDLE_MIN` (15) in `bc250-busy.sh`.
+- After each start the same helper sends `ready` over USB once the network and SSH are up. The Pico's page shows "Starting…"
+  until then (firmware v12.5).
 
 ## Why the Pico can't do this itself
 Over USB the Pico is only a controller, a power key and a log port; it can't run anything on the BC-250.

@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.4.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.5.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -268,7 +268,7 @@ If the saved network can't be reached for 5 minutes (wrong password, new router)
 | Mode | Wi-Fi runs | Good for |
 |---|---|---|
 | **Only when I turn it on** (default up to v10) | after holding the case button 8 s (console off); off again 30 min after the page was last used | rarely using the page; nothing runs in the background |
-| **Only while the console is off** (default from v11) | whenever the console is off; off 15 s after it switches on | power on from the phone / Home Assistant, never disturbing controllers during play |
+| **Only while the console is off** (default from v11) | whenever the console is off; off 15 s after it switches on (v12.5: switched on from the page or Home Assistant, 15 s after it has started up) | power on from the phone / Home Assistant, never disturbing controllers during play |
 | **Always** | always | page and Home Assistant always reachable |
 | **Never** | never | no Wi-Fi at all |
 
@@ -282,7 +282,7 @@ the page. From v9 the same happens by itself when the Pico gets power (PSU plugg
 - **Controllers:** every controller paired with the Pico, connected or not, with its battery.
   **+ Pair a new controller** opens the 60 s pairing window and shows a countdown and the result
   ("✓ DualSense paired"). **Forget** removes a controller, which then needs pairing again.
-- Bottom: **Settings** (Wi-Fi network from a list, PIN, Home Assistant) and **Force off** (asks first).
+- Bottom: **Settings** (Wi-Fi network from a list, PIN, Home Assistant). **Force off:** hold the power button 5 s (v12.5).
   From v11 Settings is a short menu showing each current value, with one page per section: Wi-Fi, Turn off when not
   used, PIN, Sounds (v12), Home Assistant, Firmware (`/settings/wifi`, `/settings/power`, `/settings/pin`,
   `/settings/ha`, `/settings/firmware`). Each page has its own Save and only sends its own fields.
@@ -442,8 +442,9 @@ New setting **Settings → "Turn off when not used"**: Never (default), 15 min, 
 When the console is on and no controller has been used for that long, the Pico shuts it down the clean way, exactly like
 a short press of the case button (USB power key → SteamOS shuts down → PSU off).
 - **What counts as use:** a controller button, a stick or trigger moved clearly (small drift and noise don't count,
-  `AUTO_OFF_AXIS_MOVE`), a controller connecting, the case button, **the phone page being open** (it asks the Pico for
-  its status every 2 s; a browser tab in the background may also keep counting), and **SSH in use** (not just open) with the
+  `AUTO_OFF_AXIS_MOVE`), a controller connecting, the case button, **using the phone page** (opening a page,
+  pressing a button, saving; since v12.5 a page that is only open doesn't count, so a forgotten browser tab can't keep
+  the console on), and **SSH in use** (not just open) with the
   SteamOS setup from [`../steamos/`](../steamos/README.md) installed on the BC-250 (sends `busy` every minute). The count starts when the console is up (TPM high)
   and starts over whenever the setting is changed.
 - **Warning:** 1 minute before (`AUTO_OFF_WARN_MS`), every connected controller rumbles. Touch anything and it keeps
@@ -456,7 +457,7 @@ a short press of the case button (USB power key → SteamOS shuts down → PSU o
 - **Phone page / SSH:** the page only reaches the Pico while its Wi-Fi is on, which in the default mode ("Only while
   the console is off") isn't the case during use. The SSH helper uses the USB log port (only there while no controller
   is connected), else Wi-Fi; with a controller connected and Wi-Fi off it can't get through.
-- **Log port:** `autooff 60` (minutes, 1-1440), `autooff off`, `busy` (counts as use now). Log lines: `auto-off: not used for 59 min - turning off
+- **Log port:** `autooff 60` (minutes, 1-1440), `autooff off`, `busy` (counts as use now), `ready` (v12.5: the BC-250 has started up, network and SSH work). Log lines: `auto-off: not used for 59 min - turning off
   in 60 s unless a controller is used`, `auto-off: not used for 60 min - shutting down`.
 - API: `/api/busy` (GET or POST, no PIN) counts as use; `/api/settings` has `auto_off` (minutes, 0 = never; also accepted in POST); `/api/status` has
   `auto_off: {min, in}` (`in` = seconds left, -1 = not counting).

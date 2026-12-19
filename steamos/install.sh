@@ -366,6 +366,20 @@ if [ "${1:-}" = status ]; then   # for `bc250 awake`
     else echo "SSH: connected, but not used for $idle min - doesn't keep the console on"; fi
     exit 0
 fi
+# After a start: tell the Pico when you can connect (its page shows "Starting..." until then, firmware v12.5). Sent a few
+# times, because the USB port goes away for a moment when a controller connects. In the background: `busy` goes on.
+tell_ready() {
+    local port=/dev/bc250 sent=0
+    for _ in {1..120}; do
+        if [ -e "$port" ] && [ -n "$(ip route show default 2>/dev/null)" ] &&
+           [ -n "$(ss -Hltn '( sport = :22 )' 2>/dev/null)" ]; then
+            printf '\nready\n' | timeout 5 tee "$port" >/dev/null 2>&1 && sent=$((sent + 1))
+            [ "$sent" -ge 4 ] && return
+        fi
+        sleep 1
+    done
+}
+tell_ready &
 while true; do
     if in_use; then tell_pico; fi
     sleep 60
@@ -374,8 +388,7 @@ EOF
     chmod 755 "$D/bc250-busy.sh"
     cat > "$UNIT" <<EOF
 [Unit]
-Description=Tell the BC-250 power controller the console is in use (SSH in use, or bc250 awake)
-After=network-online.target
+Description=Tell the BC-250 power controller when the console is ready and in use (SSH in use, or bc250 awake)
 
 [Service]
 # as the user, so that /run/bc250 (bc250 awake) is writable without sudo

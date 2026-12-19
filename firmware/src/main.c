@@ -218,12 +218,15 @@ static void led_task(uint32_t t) {
 }
 
 // ------------------------------------------------------------------ power actions
+static bool os_ready;   // v12.5: the BC-250 said `ready` since it was switched on
+
 static void power_on(const char* why) {
     printf("bc250: PSU on (%s)\n", why);
     buzzer_play(SND_POWER_ON);    // same chirp however it was started (button, controller, web / HA)
     psu(true);
     psu_was_ever_on = true;
     psu_on_at = now_ms();
+    os_ready = false;
     tpm_low_since = 0;
     set_state(ST_STARTING);
 }
@@ -240,7 +243,7 @@ static void power_off(const char* why) {
 }
 
 static bool bt_wake_allowed(uint32_t t) {
-    return !psu_was_ever_on || t - psu_off_at >= BT_WAKE_COOLDOWN_MS;
+    return !psu_was_ever_on || ms_since(t, psu_off_at) >= BT_WAKE_COOLDOWN_MS;
 }
 
 // ------------------------------------------------------------------ USB callbacks (tud_task context)
@@ -327,7 +330,7 @@ static bool any_pad_connected(void) {
 static void restart_task(uint32_t t) {
     if (state != ST_OFF || gpio_get(PIN_PSU)) return;           // never with the board powered
     if (btn_db.stable) return;                                  // button pressed right now
-    uint32_t off_for = psu_was_ever_on ? t - psu_off_at : t;
+    uint32_t off_for = psu_was_ever_on ? ms_since(t, psu_off_at) : t;
     if (off_for < RESTART_QUIET_MS) return;
     if (bt_dead) {
         // Back off if restarting didn't help (radio really broken): then only every 30 min
@@ -370,9 +373,18 @@ static int battery_pct(uint8_t b) {   // Bluepad32: 1 = empty .. 255 = full, 0 =
 // If SteamOS ignores the key, STOPPING falls back to RUNNING after SHUTDOWN_WAIT_MS and the count starts over.
 static uint32_t used_at;
 static bool auto_off_warned;
-static volatile bool ext_used;   // web page request / `busy` from the BC-250 (SSH session) since the last tick
+static volatile bool ext_used;   // web page used / `busy` from the BC-250 (SSH session) since the last tick
 
 void app_note_use(void) { ext_used = true; }
+
+// v12.5: `ready` from the BC-250: network and SSH are up. Sent a few times, only the first one counts.
+void app_note_ready(void) {
+    if (os_ready || !gpio_get(PIN_PSU)) return;
+    os_ready = true;
+    printf("bc250: console ready (network and SSH up) %lu s after power-on\n", (unsigned long)((now_ms() - psu_on_at) / 1000));
+    net_console_ready();
+    net_notify_change();
+}
 static uint32_t auto_off_seen_settings;
 
 static bool auto_off_counting(void) { return cyw43_ok && state == ST_RUNNING && settings.auto_off_min; }
@@ -424,6 +436,7 @@ void app_get_status(app_status_t* st) {
     st->psu = gpio_get(PIN_PSU);
     st->uptime_s = now_ms() / 1000;
     st->on_s = st->psu ? (now_ms() - psu_on_at) / 1000 : 0;
+    st->ready = state == ST_RUNNING && (os_ready || now_ms() - psu_on_at >= READY_WAIT_MS);
     st->pairing = cyw43_ok && bt_pairing_active();
     auto_off_status(&st->auto_off_min, &st->auto_off_in_s);
     st->restarts = watchdog_hw->scratch[1];
@@ -449,7 +462,10 @@ static void net_requests(void) {
     net_req = NET_REQ_NONE;
     switch (r) {
         case NET_REQ_ON:
-            if (state == ST_OFF) power_on("web / Home Assistant");
+            if (state == ST_OFF) {
+                power_on("web / Home Assistant");
+                net_started_from_page();   // v12.5: Wi-Fi stays on until the console is ready
+            }
             break;
         case NET_REQ_SHUTDOWN:
             if (state == ST_RUNNING || state == ST_STOPPING) {
@@ -623,7 +639,7 @@ static void app_tick(uint32_t t) {
         case ST_STARTING:
             if (tpm) {
                 set_state(ST_RUNNING);
-            } else if (BOOT_TIMEOUT_MS && t - state_since >= BOOT_TIMEOUT_MS) {
+            } else if (BOOT_TIMEOUT_MS && ms_since(t, state_since) >= BOOT_TIMEOUT_MS) {
                 power_off("board did not start (no TPM signal)");
             }
             // short press while booting is ignored (hold 5 s to abort)
@@ -644,7 +660,7 @@ static void app_tick(uint32_t t) {
 
         case ST_STOPPING:
             if (btn == BTN_SHORT) buzzer_play(request_power_key() ? SND_SHUTDOWN : SND_IGNORED);   // press again = send again
-            if (t - state_since >= SHUTDOWN_WAIT_MS) {   // SteamOS ignored the key - give up
+            if (ms_since(t, state_since) >= SHUTDOWN_WAIT_MS) {   // SteamOS ignored the key - give up
                 key_phase = KEY_IDLE;
                 key_identity = false;
                 set_state(ST_RUNNING);

@@ -15,14 +15,16 @@
 <body>
 <main>
   <h1>BC-250</h1>
+  <a class="health" href="/settings/status" id="health"><span class="hd" id="hdot"></span><span id="htext"></span></a>
 
   <div class="card">
-    <div class="big" id="state">…</div>
-    <div class="mut" id="summary"></div>
-    <a class="health" href="/settings/status" id="health" style="display:none"><span class="hd" id="hdot"></span><span id="htext"></span></a>
-    <div class="row" style="margin-top:14px">
-      <button id="on" onclick="act('on')">Power on</button>
-      <button id="off" class="sec" onclick="act('shutdown')">Shut down</button>
+    <div class="power">
+      <button id="pw" class="none" onclick="pwTap()" aria-labelledby="pwtext">
+        <svg class="ring" viewBox="0 0 124 124" aria-hidden="true"><circle cx="62" cy="62" r="60" pathLength="100"/></svg>
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v9M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
+      <div class="big" id="state">…</div>
+      <div class="mut" id="summary"></div>
+      <div id="pwtext"></div>
     </div>
   </div>
 
@@ -40,41 +42,90 @@
 
   <div id="msg" class="mut" style="text-align:center;min-height:20px"></div>
   <div id="wifinote" class="mut" style="text-align:center"></div>
-  <div class="foot"><a href="/settings">Settings</a><a href="#" onclick="forceOff();return false">Force off</a></div>
+  <div class="foot"><a href="/settings">Settings</a></div>
 </main>
 <script src="/app.js"></script>
 <script>
 const NAMES = { OFF: 'Off', STARTING: 'Starting…', RUNNING: 'On', STOPPING: 'Shutting down…' };
 let pairSeq = null;     // pairing-window result we're waiting for (after our own Pair button)
 let counting = false;   // the countdown is on screen
-// v12: after Power on / Shut down / Force off, the power buttons stay disabled until the Pico reports the new state
-// (or 8 s pass), so a status answer that was already on its way can't make them clickable again.
+// v12: after Power on / Shut down / Force off, the power button stays disabled until the Pico reports the new state
+// (or 8 s pass), so a status answer that was already on its way can't make it clickable again.
 let pending = null;     // { want: [states], text, btn, until }
-// v12.3: spinner in the button whose action is running ('on' / 'off' / '' = none)
-function spin(btn) {
-  for (const id of ['on', 'off']) {
-    $(id).classList.toggle('busy', id === btn);
-    $(id).setAttribute('aria-busy', id === btn);
+// v12.5: "Starting…" lasts until the console is really up (network and SSH, s.ready). The Wi-Fi can drop for a moment
+// while it starts, so one missed answer doesn't end it.
+let startUntil = 0;
+// v12.5: one round power button. off = tap to power on, on = tap to shut down, starting / stopping = ring turns,
+// none = nothing to do now (not reachable).
+// v12.5: hold it HOLD_MS while the console has power = force off, as with the case button. Let go before = nothing.
+const HOLD_MS = 5000;
+const PW = { off: 'Tap to power on', on: 'Tap to shut down · hold 5 s to force off', starting: 'Hold 5 s to force off', stopping: 'Hold 5 s to force off' };
+let pwMode = 'none', holdAt = 0, holdTimer = null, noTap = false;
+function power(mode) {
+  pwMode = mode;
+  if (holdAt && (mode === 'off' || mode === 'none')) holdEnd();
+  $('pw').className = mode + (holdAt ? ' hold' : '');
+  $('pw').setAttribute('aria-disabled', mode !== 'off' && mode !== 'on');   // not "disabled": that would block holding
+  $('pw').setAttribute('aria-busy', mode === 'starting' || mode === 'stopping');
+  if (!holdAt) $('pwtext').textContent = PW[mode] || '';
+}
+function holdStart() {
+  noTap = false;
+  if (holdAt || pwMode === 'off' || pwMode === 'none') return;
+  holdAt = Date.now();
+  holdTimer = setInterval(holdTick, 100);
+  $('pw').classList.add('hold');
+}
+function holdTick() {
+  const t = Date.now() - holdAt;
+  if (t >= 600) {
+    noTap = true;   // a hold, not a tap: letting go doesn't shut down
+    $('pwtext').textContent = 'Keep holding to force off… ' + Math.max(1, Math.ceil((HOLD_MS - t) / 1000));
   }
+  if (t < HOLD_MS) return;
+  holdEnd();
+  if (navigator.vibrate) navigator.vibrate(80);
+  act('off');
+}
+function holdEnd() {
+  if (!holdAt) return;
+  clearInterval(holdTimer);
+  holdAt = 0;
+  $('pw').classList.remove('hold');
+  $('pwtext').textContent = PW[pwMode] || '';
+}
+function pwTap() {
+  if (noTap) { noTap = false; return; }
+  if (pwMode === 'off') act('on');
+  else if (pwMode === 'on' && confirm('Shut down the console? Save your game first.')) act('shutdown');
 }
 function lockPower(text, want, btn) {
   pending = { want: want, text: text, btn: btn, until: Date.now() + 8000 };
-  spin(btn);
-  $('on').disabled = $('off').disabled = true;
+  power(btn === 'on' ? 'starting' : 'stopping');
+  $('summary').textContent = '';
   $('state').textContent = text;
 }
 
 async function update() {
   let s;
   try { s = await (await fetch('/api/status', { cache: 'no-store' })).json(); }
-  catch (e) { $('state').textContent = 'Not reachable'; spin(''); return; }
+  catch (e) {
+    if (Date.now() < startUntil) return;
+    $('state').textContent = 'Not reachable';
+    $('summary').textContent = '';
+    power('none');
+    return;
+  }
 
   if (pending && (pending.want.includes(s.state) || Date.now() > pending.until)) pending = null;
-  $('state').textContent = pending ? pending.text : (NAMES[s.state] || s.state);
+  const booting = !pending && (s.state === 'STARTING' || (s.state === 'RUNNING' && s.ready === false));
+  startUntil = booting || (pending && pending.btn === 'on') ? Date.now() + 15000 : 0;
+  $('state').textContent = pending ? pending.text : booting ? NAMES.STARTING : (NAMES[s.state] || s.state);
   // v12.3: how long it has been on (the controllers have their own list below)
   let sum = '';
-  if (!pending && s.state === 'OFF') sum = 'Power on here, or press PS / Xbox.';
-  if (!pending && s.state === 'RUNNING') {
+  if (!pending && s.state === 'OFF') sum = 'Or press PS / Xbox on a controller';
+  if (booting) sum = 'SteamOS is starting, SSH isn\'t ready yet' + (s.on_s ? ' · ' + s.on_s + ' s' : '');
+  else if (!pending && s.state === 'RUNNING') {
     sum = s.on_s < 60 ? 'Just switched on' : 'Running for ' + duration(s.on_s);
     const ao = s.auto_off || {};   // v11: turn off when not used
     if (ao.in >= 0) sum += ao.in <= 60 ? ' · off in ' + ao.in + ' s (not used)'
@@ -85,9 +136,8 @@ async function update() {
   $('wifinote').textContent = w.off_in >= 0
     ? 'Wi-Fi switches off in ' + Math.max(1, Math.round(w.off_in / 60)) + ' min unless you use this page.'
     : (w.mode === 1 ? 'Wi-Fi switches off while the console is on.' : '');
-  $('on').disabled = !!pending || s.state !== 'OFF';
-  $('off').disabled = !!pending || s.state !== 'RUNNING';
-  spin(pending ? pending.btn : s.state === 'STARTING' ? 'on' : s.state === 'STOPPING' ? 'off' : '');
+  power(pending ? (pending.btn === 'on' ? 'starting' : 'stopping') : booting ? 'starting'
+    : { OFF: 'off', RUNNING: 'on', STOPPING: 'stopping' }[s.state] || 'none');
 
   // controller list
   const c = sorted(s.ctrls || []);
@@ -155,7 +205,7 @@ function batText(x) {   // v11: Xbox reports a level (full / medium / low / crit
   return t;
 }
 
-const LOCK = { on: ['Starting…', ['STARTING', 'RUNNING'], 'on'], shutdown: ['Shutting down…', ['STOPPING', 'OFF'], 'off'], off: ['Off', ['OFF'], ''] };
+const LOCK = { on: ['Starting…', ['STARTING', 'RUNNING'], 'on'], shutdown: ['Shutting down…', ['STOPPING', 'OFF'], 'off'], off: ['Switching off…', ['OFF'], 'off'] };
 async function act(a) {
   $('msg').textContent = '';
   if (LOCK[a]) lockPower(...LOCK[a]);   // at once, before the Pico answers
@@ -177,10 +227,19 @@ async function forget(b) {
   $('msg').textContent = r.ok ? name + ' forgotten' : 'Failed (' + r.status + ')';
   update();
 }
-function forceOff() {
-  if (confirm('Cut the power without shutting down? Unsaved games are lost.')) act('off');
+$('pw').addEventListener('pointerdown', e => { if (e.button === 0) holdStart(); });
+for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) $('pw').addEventListener(ev, holdEnd);
+$('pw').addEventListener('contextmenu', e => e.preventDefault());   // phones: no menu on a long press
+$('pw').addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat) holdStart(); });
+$('pw').addEventListener('keyup', e => { if (e.key === ' ') holdEnd(); });
+// Signal strength as four little bars
+function signal(rssi) {
+  const n = rssi >= -55 ? 4 : rssi >= -67 ? 3 : rssi >= -75 ? 2 : 1;
+  let t = '<svg class="sig" viewBox="0 0 16 12" role="img" aria-label="signal ' + n + ' of 4">';
+  for (let i = 0; i < 4; i++) t += '<rect x="' + i * 4 + '" y="' + (9 - i * 3) + '" width="3" height="' + (3 + i * 3) + '" rx="1"' + (i < n ? '' : ' opacity=".3"') + '/>';
+  return t + '</svg>';
 }
-// v11: one-line health summary (details on Settings -> Status)
+// v11: one-line health summary (details on Settings -> Status). v12.5: small, under the title; a problem is a red card.
 async function health() {
   let d;
   try { d = await (await fetch('/api/diag', { cache: 'no-store' })).json(); } catch (e) { return; }
@@ -188,13 +247,12 @@ async function health() {
   if (d.warn.length) parts.push(d.warn[0] + (d.warn.length > 1 ? ' (+' + (d.warn.length - 1) + ' more)' : ''));
   else {
     parts.push('All fine');
-    if (d.wifi.up) parts.push('Wi-Fi ' + bars(d.wifi.rssi));
+    if (d.wifi.up) parts.push(signal(d.wifi.rssi) + 'Wi-Fi');
     parts.push('Pico up ' + duration(d.uptime));
   }
   $('hdot').className = 'hd' + (d.warn.length ? ' bad' : '');
-  $('htext').textContent = parts.join(' · ');
-  $('health').className = 'health' + (d.warn.length ? ' warn' : '');
-  $('health').style.display = '';
+  $('htext').innerHTML = d.warn.length ? esc(parts[0]) : parts.join('<i>·</i>');
+  $('health').className = 'health' + (d.warn.length ? ' card warn' : '');
 }
 update();
 health();

@@ -7,6 +7,13 @@
 
 #include "config.h"
 
+// v12.5: ms from `at` to `t`. `t` is read at the start of a loop, so something that happened during it can be a ms or two
+// "later": that counts as 0, not as 49 days (it restarted the Pico after every shutdown and could cancel an auto-off).
+static inline uint32_t ms_since(uint32_t t, uint32_t at) {
+    uint32_t d = t - at;
+    return d > UINT32_MAX - 60000u ? 0 : d;
+}
+
 typedef enum { NET_REQ_NONE, NET_REQ_ON, NET_REQ_SHUTDOWN, NET_REQ_FORCE_OFF, NET_REQ_PAIR } net_req_t;
 
 typedef struct {
@@ -14,6 +21,7 @@ typedef struct {
     bool psu;
     uint32_t uptime_s;
     uint32_t on_s;          // v12.3: seconds since the console was switched on, 0 = off
+    bool ready;             // v12.5: started up, SSH works (or READY_WAIT_MS passed)
     bool pairing;
     int pads;               // connected controllers
     int battery_min;        // lowest battery in %, -1 = unknown / none
@@ -28,7 +36,9 @@ typedef struct {
 // Provided by main.c
 void app_get_status(app_status_t* s);
 void app_request(net_req_t r);
-void app_note_use(void);   // v11: the console counts as "used" now (web page open, `busy` from the BC-250) - auto-off
+void app_note_use(void);   // v11: the console counts as "used" now (web page used, `busy` from the BC-250) - auto-off
+
+void app_note_ready(void); // v12.5: `ready` from the BC-250: network and SSH are up
 
 void net_init(void);              // once, after settings_load()
 void net_task(uint32_t now_ms);   // main loop, lock held
@@ -38,6 +48,8 @@ int net_usb_api(const char* cmd, char* out, int n);   // v12.2: JSON for the Dec
 void net_print_status(void);      // "net" command on the log port
 void net_wifi_request(void);      // turn Wi-Fi on now (case button 8 s / log port), for WIFI_REQUEST_MS after last use
 void net_console_on(bool on);     // console state, for WIFI_MODE_WHILE_OFF
+void net_started_from_page(void);  // v12.5: switched on from the page / Home Assistant: Wi-Fi on until it's ready
+void net_console_ready(void);
 bool net_wifi_is_on(void);        // v12: Wi-Fi allowed to run right now (mode or request)
 void net_wifi_off_now(void);      // v12: off now (controller combo), until turned on again or the console turns on/off
 const char* net_mode_name(int mode);

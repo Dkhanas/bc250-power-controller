@@ -333,6 +333,10 @@ void log_task(void) {
             app_note_use();
             continue;
         }
+        if (strcmp(line, "ready") == 0) {   // v12.5: "network and SSH are up" (same helper), a few times after each start
+            app_note_ready();
+            continue;
+        }
         if (settings_command(line)) continue;   // never echoes the line (passwords)
         if (line[1] == 0) {
             switch (line[0]) {

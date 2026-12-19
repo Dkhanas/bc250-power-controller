@@ -26,6 +26,27 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
 
+## v12.5.0 — 2026-12-19
+- Phone page: **one round power button** instead of "Power on" and "Shut down". Grey ring = off, green and glowing = on,
+  turning ring = starting / shutting down. Shutting down asks first.
+- **Hold it 5 s to force off**, as with the case button. A red ring fills while you hold; let go before and nothing happens.
+  Replaces the "Force off" link, which could also be tapped when the console was off.
+- After powering on, "Starting…" stays **until you can connect over SSH**, not just until the board has power. Needs
+  `steamos/install.sh` again on the BC-250 (its helper tells the Pico when network and SSH are up); without it, the page
+  waits 90 s.
+- Wi-Fi mode "Only while the console is off": when you switch the console on from the page, the Pico's Wi-Fi stays on until
+  the console is ready + 15 s (at most 105 s), so the page can show it.
+- **Fixed: a forgotten browser tab with the Pico's page kept the console on.** For *Turn off when not used*, the page now
+  counts only when you use it (open a page, press a button, save), not while it's just open. The same goes for Wi-Fi that
+  is on for 30 min: it goes off 30 min after you last used the page.
+- Phone page: the status line ("All fine · Wi-Fi · Pico up …") moved from the power card to a small line under the
+  title, with a real signal icon. If something is wrong, it turns into a red card.
+- **Fixed: the page wasn't reachable for ~40 s after a shutdown.** The Pico restarted itself after every shutdown (meant to
+  happen only after 6 h off) and then waited 30 s when the first Wi-Fi try failed. It no longer restarts, and Wi-Fi tries
+  again after 3 s.
+- Fixed: *Turn off when not used* could cancel its own shutdown right after starting it.
+- Not tested on real hardware yet.
+
 ## v12.4.0 — 2026-12-19
 - **Three volume levels for the buzzer:** Loud / Medium / Quiet (and Off), on the phone page and in the Decky panel.
   Loud is the old "Normal"; your setting stays. Log port: `sound loud|medium|quiet|off`. Not tested on real hardware yet.
