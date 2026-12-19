@@ -18,6 +18,8 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
   black screen and the cut-off Steam startup movie that came with the faster startup; Game Mode starts ~4 s later.
 - `/dev/bc250` is now found by the port's name, so it also works while a controller is connected (firmware v12.1+).
 - New: `steamos/decky`, the Decky plugin; installed and updated by `install.sh` if Decky Loader is there.
+- The Pico's page now changes from "Starting…" to "On" when **Steam's startup animation begins on the TV** (and SSH works), not
+  already when SSH works. Without an animation (Desktop Mode), 30 s after SSH.
 - Fixed: the monitor logged no GPU clock (and `bc250 stutters` said "0.0 h under GPU load") when it started before the GPU
   was ready, which the faster startup made common.
 - **A forgotten SSH window no longer stops *Turn off when not used*:** SSH now counts as use only if something came in

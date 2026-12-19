@@ -366,13 +366,26 @@ if [ "${1:-}" = status ]; then   # for `bc250 awake`
     else echo "SSH: connected, but not used for $idle min - doesn't keep the console on"; fi
     exit 0
 fi
-# After a start: tell the Pico when you can connect (its page shows "Starting..." until then, firmware v12.5). Sent a few
-# times, because the USB port goes away for a moment when a controller connects. In the background: `busy` goes on.
+# After a start: tell the Pico when the console is ready (its page shows "Starting..." until then, firmware v12.5): SSH works
+# and Steam's startup animation begins on the TV. No animation within ANIM_WAIT s after SSH (Desktop Mode, a Steam update):
+# ready anyway. Sent a few times, because the USB port goes away for a moment when a controller connects. In the
+# background: `busy` goes on.
+ANIM_WAIT=30
+STEAM_LOG="$HOME/.local/share/Steam/logs/webhelper.txt"   # gets a "seamless boot ... present" line when the animation begins
+log_size() { stat -c %s "$STEAM_LOG" 2>/dev/null || echo 0; }
+animation_started() {   # $1 = size of the log when we started: only newer lines count
+    local from=$1
+    [ "$(log_size)" -lt "$from" ] && from=0   # Steam began a new file
+    tail -c "+$((from + 1))" "$STEAM_LOG" 2>/dev/null | grep -aq 'seamless boot.*present'
+}
 tell_ready() {
-    local port=/dev/bc250 sent=0
+    local port=/dev/bc250 sent=0 ssh_at="" from
+    from=$(log_size)
     for _ in {1..120}; do
         if [ -e "$port" ] && [ -n "$(ip route show default 2>/dev/null)" ] &&
            [ -n "$(ss -Hltn '( sport = :22 )' 2>/dev/null)" ]; then
+            [ -n "$ssh_at" ] || ssh_at=$SECONDS
+            if ! animation_started "$from" && [ $((SECONDS - ssh_at)) -lt "$ANIM_WAIT" ]; then sleep 1; continue; fi
             printf '\nready\n' | timeout 5 tee "$port" >/dev/null 2>&1 && sent=$((sent + 1))
             [ "$sent" -ge 4 ] && return
         fi
