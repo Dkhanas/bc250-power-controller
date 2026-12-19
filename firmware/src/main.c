@@ -377,11 +377,11 @@ static volatile bool ext_used;   // web page used / `busy` from the BC-250 (SSH 
 
 void app_note_use(void) { ext_used = true; }
 
-// v12.5: `ready` from the BC-250: network and SSH are up. Sent a few times, only the first one counts.
+// v12.5: `ready` from the BC-250: it has started, Steam shows on the TV. Sent a few times, only the first one counts.
 void app_note_ready(void) {
     if (os_ready || !gpio_get(PIN_PSU)) return;
     os_ready = true;
-    printf("bc250: console ready (network and SSH up) %lu s after power-on\n", (unsigned long)((now_ms() - psu_on_at) / 1000));
+    printf("bc250: console ready %lu s after power-on\n", (unsigned long)((now_ms() - psu_on_at) / 1000));
     net_console_ready();
     net_notify_change();
 }
@@ -462,10 +462,7 @@ static void net_requests(void) {
     net_req = NET_REQ_NONE;
     switch (r) {
         case NET_REQ_ON:
-            if (state == ST_OFF) {
-                power_on("web / Home Assistant");
-                net_started_from_page();   // v12.5: Wi-Fi stays on until the console is ready
-            }
+            if (state == ST_OFF) power_on("web / Home Assistant");
             break;
         case NET_REQ_SHUTDOWN:
             if (state == ST_RUNNING || state == ST_STOPPING) {

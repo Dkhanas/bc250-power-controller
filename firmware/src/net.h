@@ -21,7 +21,7 @@ typedef struct {
     bool psu;
     uint32_t uptime_s;
     uint32_t on_s;          // v12.3: seconds since the console was switched on, 0 = off
-    bool ready;             // v12.5: started up, SSH works (or READY_WAIT_MS passed)
+    bool ready;             // v12.5: started up, Steam shows (or READY_WAIT_MS passed)
     bool pairing;
     int pads;               // connected controllers
     int battery_min;        // lowest battery in %, -1 = unknown / none
@@ -48,8 +48,7 @@ int net_usb_api(const char* cmd, char* out, int n);   // v12.2: JSON for the Dec
 void net_print_status(void);      // "net" command on the log port
 void net_wifi_request(void);      // turn Wi-Fi on now (case button 8 s / log port), for WIFI_REQUEST_MS after last use
 void net_console_on(bool on);     // console state, for WIFI_MODE_WHILE_OFF
-void net_started_from_page(void);  // v12.5: switched on from the page / Home Assistant: Wi-Fi on until it's ready
-void net_console_ready(void);
+void net_console_ready(void);     // v12.5: the BC-250 said `ready`: Wi-Fi off soon (WIFI_MODE_WHILE_OFF)
 bool net_wifi_is_on(void);        // v12: Wi-Fi allowed to run right now (mode or request)
 void net_wifi_off_now(void);      // v12: off now (controller combo), until turned on again or the console turns on/off
 const char* net_mode_name(int mode);

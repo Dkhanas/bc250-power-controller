@@ -22,6 +22,7 @@ touch it. So it's a one-time step; run the same command again to update it.
 | **Decky plugin** | The Pico's settings in Game Mode, see below. Only if Decky Loader is installed. | `~/homebrew/plugins/bc250` |
 | **Faster startup** (SteamOS only) | Saves about 3 s. Skips `systemd-udev-settle` (the toolkit's CU service pulls it in and it held up the boot for ~6 s) and lets the GPU governor wait for the GPU instead of crashing and retrying after 5 s. | `systemd-udev-settle` masked, `/etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf` |
 | **Boot logo without the long black screen** (SteamOS only) | Keeps the boot logo until the GPU drives the screen, plus 4 s for the TV to sync, so Steam's startup movie plays from the start with sound. Game Mode starts about 4 s later, so it uses up what "Faster startup" saves. One ~4 s black moment stays while the TV syncs. Change `sleep 4` in the file for a faster TV. | `/etc/systemd/system/bc250-splash-hold.service` |
+| **Game Mode start limit** (SteamOS only) | SteamOS kills and restarts Game Mode if it isn't up in 5 s, which can happen after a long time off and looks like a restart. Now 30 s. | `/etc/systemd/user/gamescope-session.service.d/bc250-timeout.conf` |
 
 ## Which systems
 `install.sh` works out the system by itself; the command is the same everywhere. It needs systemd and Python 3.
@@ -103,7 +104,7 @@ froze the board. It only removes its own files.
 - SSH use is read from the connections to port 22 (`ss`: time since the last incoming data), checked every 60 s. The limit is
   `SSH_IDLE_MIN` (15) in `bc250-busy.sh`.
 - After each start the same helper sends `ready` over USB once SSH works and Steam's startup animation begins on the TV (seen in
-  Steam's `webhelper.txt` log; without an animation, 30 s after SSH). The Pico's page shows "Starting…" until then (firmware v12.5).
+  Steam's `webhelper.txt` log; in Desktop Mode, when the desktop is there; else 90 s after SSH). The Pico's page shows "Starting…" until then (firmware v12.5).
 
 ## Why the Pico can't do this itself
 Over USB the Pico is only a controller, a power key and a log port; it can't run anything on the BC-250.

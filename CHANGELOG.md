@@ -4,6 +4,8 @@ Firmware versions are the `v…` tags; each GitHub Release shows the section of 
 How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired controllers and settings survive an update.
 
 ## Unreleased (SteamOS side)
+- Fixed: after a long time off, Game Mode could start twice (screen goes away for ~15 s, like a restart). SteamOS gives it
+  only 5 s to start; `steamos/install.sh` now allows 30 s.
 - `steamos/install.sh` is now made for **Bazzite, CachyOS, Fedora, Arch and other systemd distros** too, not only SteamOS
   (not yet tested on a real BC-250 there). The startup changes stay SteamOS-only, `bc250` works in every shell, and the page
   no longer waits for SSH when the SSH server is switched off.
@@ -22,7 +24,8 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - `/dev/bc250` is now found by the port's name, so it also works while a controller is connected (firmware v12.1+).
 - New: `steamos/decky`, the Decky plugin; installed and updated by `install.sh` if Decky Loader is there.
 - The Pico's page now changes from "Starting…" to "On" when **Steam's startup animation begins on the TV** (and SSH works), not
-  already when SSH works. Without an animation (Desktop Mode), 30 s after SSH.
+  already when SSH works. In Desktop Mode, when the desktop is there; without either, 90 s after SSH (30 s was too
+  short: a slow start was reported as ready before Steam appeared).
 - Fixed: the monitor logged no GPU clock (and `bc250 stutters` said "0.0 h under GPU load") when it started before the GPU
   was ready, which the faster startup made common.
 - **A forgotten SSH window no longer stops *Turn off when not used*:** SSH now counts as use only if something came in
@@ -30,6 +33,13 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
   is a new command: `bc250 awake 2h` (or `30m`, `on`, `off`; without a time it shows the state).
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
+
+## v12.5.1 — 2026-12-19
+- Wi-Fi mode "Only while the console is off": Wi-Fi now goes off **only once the console has fully started** (+ 15 s), also
+  when it was switched on with the button or a controller. Run `steamos/install.sh` again too. Without its "ready" signal,
+  Wi-Fi goes off 195 s after power-on.
+- The page waits up to 180 s (was 90 s) for the console, so a slow start stays "Starting…".
+- Not tested on real hardware yet.
 
 ## v12.5.0 — 2026-12-19
 - Phone page: **one round power button** instead of "Power on" and "Shut down". Grey ring = off, green and glowing = on,

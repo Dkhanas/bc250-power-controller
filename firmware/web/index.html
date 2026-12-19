@@ -124,7 +124,7 @@ async function update() {
   // v12.3: how long it has been on (the controllers have their own list below)
   let sum = '';
   if (!pending && s.state === 'OFF') sum = 'Or press PS / Xbox on a controller';
-  if (booting) sum = 'SteamOS is starting, SSH isn\'t ready yet' + (s.on_s ? ' · ' + s.on_s + ' s' : '');
+  if (booting) sum = 'The system is starting' + (s.on_s ? ' · ' + s.on_s + ' s' : '');
   else if (!pending && s.state === 'RUNNING') {
     sum = s.on_s < 60 ? 'Just switched on' : 'Running for ' + duration(s.on_s);
     const ao = s.auto_off || {};   // v11: turn off when not used

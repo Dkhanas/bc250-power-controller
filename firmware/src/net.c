@@ -44,8 +44,7 @@ static uint32_t req_until;         // Wi-Fi requested until (0 = no request)
 static bool forced_off;            // v12: turned off with the controller combo (until a request / console on-off)
 
 static bool console_on;            // for WIFI_MODE_WHILE_OFF
-static uint32_t console_on_at;
-static uint32_t start_hold_until;  // v12.5: switched on from the page: Wi-Fi on until then (0 = no)
+static uint32_t start_hold_until;  // v12.5: console starting: Wi-Fi on until then (0 = no)
 
 static uint32_t now_ms_net(void) { return to_ms_since_boot(get_absolute_time()); }
 
@@ -68,14 +67,12 @@ void net_wifi_request(void) {
 
 void net_console_on(bool on) {
     if (on != console_on) forced_off = false;   // v12: the mode takes over again
-    if (on && !console_on) console_on_at = now_ms_net();
+    if (on && !console_on) {   // v12.5.1: stays on until the console is ready, however it was switched on
+        start_hold_until = now_ms_net() + READY_WAIT_MS + WIFI_WHILE_OFF_GRACE_MS;
+        if (!start_hold_until) start_hold_until = 1;
+    }
     console_on = on;
     if (!on) start_hold_until = 0;
-}
-
-void net_started_from_page(void) {
-    start_hold_until = now_ms_net() + READY_WAIT_MS + WIFI_WHILE_OFF_GRACE_MS;
-    if (!start_hold_until) start_hold_until = 1;
 }
 
 void net_console_ready(void) {   // long enough for the page to see it
@@ -93,8 +90,7 @@ static bool wifi_allowed(uint32_t t) {
     switch (settings.wifi_mode) {
         case WIFI_MODE_ALWAYS: return true;
         case WIFI_MODE_WHILE_OFF:
-            return !console_on || ms_since(t, console_on_at) < WIFI_WHILE_OFF_GRACE_MS ||
-                   (start_hold_until && (int32_t)(t - start_hold_until) < 0);
+            return !console_on || (start_hold_until && (int32_t)(t - start_hold_until) < 0);
         default: return false;
     }
 }

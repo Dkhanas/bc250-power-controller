@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.5.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.5.1.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -268,7 +268,7 @@ If the saved network can't be reached for 5 minutes (wrong password, new router)
 | Mode | Wi-Fi runs | Good for |
 |---|---|---|
 | **Only when I turn it on** (default up to v10) | after holding the case button 8 s (console off); off again 30 min after the page was last used | rarely using the page; nothing runs in the background |
-| **Only while the console is off** (default from v11) | whenever the console is off; off 15 s after it switches on (v12.5: switched on from the page or Home Assistant, 15 s after it has started up) | power on from the phone / Home Assistant, never disturbing controllers during play |
+| **Only while the console is off** (default from v11) | whenever the console is off; once switched on, off 15 s after the console has fully started (v12.5.1; at most 195 s after power-on) | power on from the phone / Home Assistant, never disturbing controllers during play |
 | **Always** | always | page and Home Assistant always reachable |
 | **Never** | never | no Wi-Fi at all |
 
@@ -457,7 +457,7 @@ a short press of the case button (USB power key → SteamOS shuts down → PSU o
 - **Phone page / SSH:** the page only reaches the Pico while its Wi-Fi is on, which in the default mode ("Only while
   the console is off") isn't the case during use. The SSH helper uses the USB log port (only there while no controller
   is connected), else Wi-Fi; with a controller connected and Wi-Fi off it can't get through.
-- **Log port:** `autooff 60` (minutes, 1-1440), `autooff off`, `busy` (counts as use now), `ready` (v12.5: the BC-250 has started up, network and SSH work). Log lines: `auto-off: not used for 59 min - turning off
+- **Log port:** `autooff 60` (minutes, 1-1440), `autooff off`, `busy` (counts as use now), `ready` (v12.5: the BC-250 has fully started). Log lines: `auto-off: not used for 59 min - turning off
   in 60 s unless a controller is used`, `auto-off: not used for 60 min - shutting down`.
 - API: `/api/busy` (GET or POST, no PIN) counts as use; `/api/settings` has `auto_off` (minutes, 0 = never; also accepted in POST); `/api/status` has
   `auto_off: {min, in}` (`in` = seconds left, -1 = not counting).

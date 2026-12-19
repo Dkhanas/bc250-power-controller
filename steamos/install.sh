@@ -25,6 +25,8 @@
 #      /etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf
 #      Boot logo kept until the TV shows the GPU's picture (~4 s; else a black screen, and Steam's startup movie is cut):
 #      /etc/systemd/system/bc250-splash-hold.service
+#      Game Mode gets 30 s to start instead of 5 s (after a long time off it can be slower, then SteamOS kills and
+#      restarts it: looks like a console restart):  /etc/systemd/user/gamescope-session.service.d/bc250-timeout.conf
 #   7. Decky plugin "BC-250" (only if Decky Loader is installed): the Pico's settings in Game Mode's "..." menu:
 #      ~/homebrew/plugins/bc250
 set -e
@@ -53,6 +55,7 @@ SETTLE=systemd-udev-settle.service
 GOV_DROPIN_DIR=/etc/systemd/system/cyan-skillfish-governor-smu.service.d
 GOV_DROPIN="$GOV_DROPIN_DIR/bc250-boot.conf"
 SPLASH_UNIT=/etc/systemd/system/bc250-splash-hold.service
+GAMESCOPE_DROPIN=/etc/systemd/user/gamescope-session.service.d/bc250-timeout.conf
 OLD_THERMAL_UNIT=bc250-thermal-log.service   # older per-user thermal logger, replaced by the monitor
 BASHRC="$USER_HOME/.bashrc"
 CMD_LINK=/usr/local/bin/bc250   # not on SteamOS: /usr is read-only there
@@ -112,6 +115,8 @@ do_check() {
         fi
         if systemctl is-enabled --quiet bc250-splash-hold 2>/dev/null; then ok "boot logo kept until the TV shows a picture"
         else bad "boot logo hold not set (re-run the installer)"; fi
+        if [ -f "$GAMESCOPE_DROPIN" ]; then ok "Game Mode gets 30 s to start (SteamOS: 5 s)"
+        else bad "Game Mode start time limit not set (re-run the installer)"; fi
     fi
     if [ ! -d "$DECKY_PLUGINS" ]; then
         info "Decky Loader not installed, so no BC-250 panel in Game Mode (optional)"
@@ -128,7 +133,7 @@ do_remove() {
     systemctl disable --now bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1 || true
     if is_steamos; then systemctl unmask "$SETTLE" >/dev/null 2>&1 || true; fi
     systemctl disable bc250-splash-hold >/dev/null 2>&1 || true
-    rm -f "$SPLASH_UNIT"
+    rm -f "$SPLASH_UNIT" "$GAMESCOPE_DROPIN"; rmdir "$(dirname "$GAMESCOPE_DROPIN")" 2>/dev/null || true
     rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
     rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" "$OLD_SUSPEND_DROPIN" /etc/bc250-busy.sh \
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
@@ -214,6 +219,10 @@ ExecStart=/usr/bin/bash -c 'for _ in {1..100}; do grep -q amdgpu /proc/fb && bre
 WantedBy=graphical.target
 EOF
     systemctl enable bc250-splash-hold >/dev/null 2>&1 || true   # enable only: it runs at the next start
+    # Game Mode normally starts in under 1 s, but a cold start took over 5 s (19 Dec 2026): SteamOS then killed it, waited
+    # 11 s and started it again.
+    mkdir -p "$(dirname "$GAMESCOPE_DROPIN")"
+    printf '# BC-250: installed by steamos/install.sh. SteamOS allows only 5 s.\n[Service]\nTimeoutStartSec=30\n' > "$GAMESCOPE_DROPIN"
 }
 
 # ------------------------------------------------------------------ install
@@ -431,10 +440,10 @@ if [ "${1:-}" = status ]; then   # for `bc250 awake`
     exit 0
 fi
 # After a start: tell the Pico when the console is ready (its page shows "Starting..." until then, firmware v12.5): SSH works
-# (only if the SSH server is switched on; many distros have it off) and Steam's startup animation begins on the TV. No animation within ANIM_WAIT s after that (Desktop Mode, a Steam update):
-# ready anyway. Sent a few times, because the USB port goes away for a moment when a controller connects. In the
+# (only if the SSH server is switched on; many distros have it off) and Steam's startup animation begins on the TV, or the desktop is there. Neither within
+# ANIM_WAIT s after that (a Steam update): ready anyway. The Pico's Wi-Fi goes off 15 s after it, so don't send it early. Sent a few times, because the USB port goes away for a moment when a controller connects. In the
 # background: `busy` goes on.
-ANIM_WAIT=30
+ANIM_WAIT=90
 STEAM_LOG="$HOME/.local/share/Steam/logs/webhelper.txt"   # gets a "seamless boot ... present" line when the animation begins
 log_size() { stat -c %s "$STEAM_LOG" 2>/dev/null || echo 0; }
 animation_started() {   # $1 = size of the log when we started: only newer lines count
@@ -442,6 +451,7 @@ animation_started() {   # $1 = size of the log when we started: only newer lines
     [ "$(log_size)" -lt "$from" ] && from=0   # Steam began a new file
     tail -c "+$((from + 1))" "$STEAM_LOG" 2>/dev/null | grep -aq 'seamless boot.*present'
 }
+desktop_up() { pgrep -u "$(id -u)" -x 'plasmashell|gnome-shell' >/dev/null; }
 ssh_up() {   # listening, or not switched on at all (then there is nothing to wait for)
     [ -n "$(ss -Hltn '( sport = :22 )' 2>/dev/null)" ] && return 0
     local u
@@ -453,10 +463,10 @@ ssh_up() {   # listening, or not switched on at all (then there is nothing to wa
 tell_ready() {
     local port=/dev/bc250 sent=0 ssh_at="" from
     from=$(log_size)
-    for _ in {1..120}; do
+    for _ in {1..170}; do
         if [ -e "$port" ] && [ -n "$(ip route show default 2>/dev/null)" ] && ssh_up; then
             [ -n "$ssh_at" ] || ssh_at=$SECONDS
-            if ! animation_started "$from" && [ $((SECONDS - ssh_at)) -lt "$ANIM_WAIT" ]; then sleep 1; continue; fi
+            if ! animation_started "$from" && ! desktop_up && [ $((SECONDS - ssh_at)) -lt "$ANIM_WAIT" ]; then sleep 1; continue; fi
             printf '\nready\n' | timeout 5 tee "$port" >/dev/null 2>&1 && sent=$((sent + 1))
             [ "$sent" -ge 4 ] && return
         fi

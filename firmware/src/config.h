@@ -168,12 +168,12 @@
 // Works in every mode and with the console on; the controller rumbles to confirm (long = on, short = off).
 #define WIFI_COMBO_MS           3000
 #define WIFI_REQUEST_MS         (30u * 60u * 1000u)
-// Mode "only while the console is off": Wi-Fi goes off this long after the console switches on
+// Mode "only while the console is off": Wi-Fi goes off this long after the console is ready (v12.5.1; see READY_WAIT_MS)
 #define WIFI_WHILE_OFF_GRACE_MS 15000
-// v12.5: the console counts as "starting" on the page until the BC-250 says `ready` (network + SSH up, sent by the helper
-// from steamos/install.sh), at most this long after power-on (no helper installed). Switched on from the page, Wi-Fi also
-// stays on until then + WIFI_WHILE_OFF_GRACE_MS, so the page can show it.
-#define READY_WAIT_MS           90000
+// v12.5: the console counts as "starting" on the page until the BC-250 says `ready` (Steam shows on the TV; sent by the
+// helper from steamos/install.sh), at most this long after power-on (no helper installed). Wi-Fi also stays on until then
+// + WIFI_WHILE_OFF_GRACE_MS, however it was switched on (v12.5.1). Was 90 s: a slow start took 87 s (19 Dec 2026).
+#define READY_WAIT_MS           180000
 // Safety net: with the PSU off and no controller connected, restart the Pico this often anyway.
 // 0 = never.
 #define IDLE_RESTART_MS         (6u * 60u * 60u * 1000u)   // 6 hours
