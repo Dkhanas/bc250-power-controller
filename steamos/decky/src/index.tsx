@@ -29,7 +29,7 @@ const setSetting = callable<[key: string, value: number], boolean>("set_setting"
 const action = callable<[name: string], boolean>("action");
 
 const AUTO_OFF = [[0, "Never"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"]] as const;
-const SOUND = [[0, "Normal"], [1, "Quiet"], [2, "Off"]] as const;
+const SOUND = [[0, "Loud"], [3, "Medium"], [1, "Quiet"], [2, "Off"]] as const;
 const WIFI = [[1, "While the console is off"], [0, "Always"], [2, "Only when I turn it on"], [3, "Never"]] as const;
 const options = (list: readonly (readonly [number, string])[]) => list.map(([data, label]) => ({ data, label }));
 

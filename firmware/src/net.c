@@ -642,7 +642,7 @@ static void settings_apply(const char* body, char* msg, int mn) {
             snprintf(settings.mqtt_pass, sizeof(settings.mqtt_pass), "%s", v);
     }
     if (form_get(body, "ha_on", v, sizeof(v)) && (v[0] == '0' || v[0] == '1') && !v[1]) settings.ha_on = (uint8_t)(v[0] - '0');
-    if (form_get(body, "sound", v, sizeof(v)) && v[0] >= '0' && v[0] <= '2' && !v[1]) settings.sound = (uint8_t)(v[0] - '0');
+    if (form_get(body, "sound", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1]) settings.sound = (uint8_t)(v[0] - '0');
     if (form_get(body, "buzzer_mode", v, sizeof(v)) && (v[0] == '0' || v[0] == '1') && !v[1])
         settings.buzzer_mode = (uint8_t)(v[0] - '0');
     if (form_get(body, "wifi_mode", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1]) settings.wifi_mode = (uint8_t)(v[0] - '0');
@@ -1035,7 +1035,7 @@ static void h_handle(hconn_t* c) {
     if (strcmp(path, "/api/beep") == 0) {   // v12: Settings -> Sounds -> Test (with the chosen, maybe unsaved, volume)
         char v[4];
         int snd = settings.sound;
-        if (form_get(body, "sound", v, sizeof(v)) && v[0] >= '0' && v[0] <= '2' && !v[1]) snd = v[0] - '0';
+        if (form_get(body, "sound", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1]) snd = v[0] - '0';
         bool ok = buzzer_usable() && snd != SOUND_OFF;
         if (ok) buzzer_play_at(SND_TEST, snd);
         h_send(c, ok ? 200 : 409, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 11 : 12);

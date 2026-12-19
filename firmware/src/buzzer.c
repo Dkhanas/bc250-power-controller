@@ -185,7 +185,7 @@ bool buzzer_usable(void) { return found || settings.buzzer_mode == BUZZER_MODE_O
 
 void buzzer_play_at(sound_t s, int sound) {
     if (s >= SND_COUNT || sound == SOUND_OFF || !buzzer_usable()) return;
-    duty = sound == SOUND_QUIET ? BUZZER_DUTY_QUIET : BUZZER_DUTY_NORMAL;
+    duty = sound == SOUND_QUIET ? BUZZER_DUTY_QUIET : sound == SOUND_MEDIUM ? BUZZER_DUTY_MEDIUM : BUZZER_DUTY_LOUD;
     seq = sounds[s].s;
     seq_n = sounds[s].n;
     seq_i = 0;

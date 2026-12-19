@@ -20,7 +20,7 @@ PORT = os.environ.get("BC250_PORT", "/dev/bc250")
 HOME = os.environ.get("DECKY_USER_HOME") or os.path.expanduser("~")
 LOGS = os.environ.get("BC250_LOG_DIR") or os.path.join(HOME, "bc250-logs")   # written by bc250-monitor
 IDLE_CLOSE_S = 8          # panel closed: let go of the port, so `bc250 log` in a terminal gets everything
-ALLOWED = {"auto_off": range(0, 1441), "sound": range(0, 3), "wifi_mode": range(0, 4), "ha_on": range(0, 2)}
+ALLOWED = {"auto_off": range(0, 1441), "sound": range(0, 4), "wifi_mode": range(0, 4), "ha_on": range(0, 2)}
 
 
 class NoPort(Exception):

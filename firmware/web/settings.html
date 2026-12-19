@@ -74,7 +74,7 @@ async function loadSettingsPart() {
   put('v_ha', haOn ? 'On · ' + cur.mqtt_host + ':' + cur.mqtt_port : cur.ha_on ? 'On, but no broker set' : 'Off');
   const bz = cur.buzzer || {};
   dim('l_sound', !bz.usable);
-  put('v_sound', !bz.usable ? 'No buzzer connected' : ['Normal', 'Quiet', 'Off'][cur.sound] || '');
+  put('v_sound', !bz.usable ? 'No buzzer connected' : ['Loud', 'Quiet', 'Off', 'Medium'][cur.sound] || '');
   autoOff = cur.auto_off;
   return true;
 }

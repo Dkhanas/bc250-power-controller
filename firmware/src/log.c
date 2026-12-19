@@ -289,7 +289,7 @@ static uint32_t pos;   // next byte of the ring to send
 static void help(void) {
     printf("bc250: log commands: s = status, p = open pairing window, r = restart Bluetooth now (test), c = clear log, h = help\n");
     printf("bc250: settings: wifi NETWORK|PASSWORD, wifi off, mqtt HOST[:PORT] [USER|PASSWORD], mqtt off, pin 1234, pin off, autooff MINUTES, autooff off, busy, net\n");
-    printf("bc250: also: mqtt on|off (Home Assistant), sound normal|quiet|off, beep (test), buzzer (check again), buzzer on|auto, logport always|idle\n");
+    printf("bc250: also: mqtt on|off (Home Assistant), sound loud|medium|quiet|off, beep (test), buzzer (check again), buzzer on|auto, logport always|idle\n");
 }
 
 void log_task(void) {

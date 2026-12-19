@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.3.1.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.4.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -312,7 +312,7 @@ they count as 100 / 70 / 40 / 10 %). Critical triggers the low-battery warning t
 ### Also possible from the BC-250 (log port; up to v12.0 only while no controller is connected)
 `echo 'wifi NETWORK|PASSWORD' | sudo tee /dev/ttyACM0`, `wifi on` (turn on now, 30 min),
 `wifi request` / `wifi whileoff` / `wifi always` / `wifi off` (the mode), `wifi setup` (forget the network, start `BC250-setup`), `mqtt HOST[:PORT] [USER|PASSWORD]`, `mqtt on` / `mqtt off` (v12: off keeps the broker),
-`sound normal|quiet|off`, `beep`, `buzzer` / `buzzer on` / `buzzer auto` (v12), `pin 1234`, `pin off`, `logport always|idle` (v12.1), `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
+`sound loud|medium|quiet|off`, `beep`, `buzzer` / `buzzer on` / `buzzer auto` (v12), `pin 1234`, `pin off`, `logport always|idle` (v12.1), `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
 
 ### Notes
 - **Wi-Fi and Bluetooth share one radio chip.** If controllers lag with "Always", use "Only while the console is off".
@@ -443,7 +443,7 @@ When the console is on and no controller has been used for that long, the Pico s
 a short press of the case button (USB power key → SteamOS shuts down → PSU off).
 - **What counts as use:** a controller button, a stick or trigger moved clearly (small drift and noise don't count,
   `AUTO_OFF_AXIS_MOVE`), a controller connecting, the case button, **the phone page being open** (it asks the Pico for
-  its status every 2 s; a browser tab in the background may also keep counting), and **an SSH session** with the
+  its status every 2 s; a browser tab in the background may also keep counting), and **SSH in use** (not just open) with the
   SteamOS setup from [`../steamos/`](../steamos/README.md) installed on the BC-250 (sends `busy` every minute). The count starts when the console is up (TPM high)
   and starts over whenever the setting is changed.
 - **Warning:** 1 minute before (`AUTO_OFF_WARN_MS`), every connected controller rumbles. Touch anything and it keeps
@@ -573,8 +573,8 @@ found. Three tries, the middle one counts. Log: `buzzer: found on GP18 (the pin 
 - **Without a buzzer** the menu item is greyed out with "No buzzer connected" (it still opens, to explain and to check
   again), and the volume and Test controls on the page are greyed out and disabled.
 
-**Volume:** Normal (default) / Quiet / Off, and **Test**. Quiet = shorter pulses at the same pitch
-(`BUZZER_DUTY_QUIET` 6 % instead of 50 %). Tones stay at 1.2–3.8 kHz, where a piezo is loud.
+**Volume (v12.4):** Loud (default, "Normal" up to v12.3) / Medium / Quiet / Off, and **Test**. Medium and Quiet =
+shorter pulses at the same pitch (`BUZZER_DUTY_MEDIUM` 14 %, `BUZZER_DUTY_QUIET` 6 % instead of 50 %). Tones stay at 1.2–3.8 kHz, where a piezo is loud.
 
 | Event | Sound |
 |---|---|
@@ -617,14 +617,14 @@ Hold one of these on a connected controller for **3 s** (`WIFI_COMBO_MS`):
 
 Power-on from a controller, the page or Home Assistant makes no sound (only things you did at the case, plus pairing
 and the auto-off warning).
-- Log port: `sound normal|quiet|off`, `beep` (test), `buzzer` (check again + status), `buzzer on` (always use it),
+- Log port: `sound loud|medium|quiet|off`, `beep` (test), `buzzer` (check again + status), `buzzer on` (always use it),
   `buzzer auto` (only when found).
-- API: `/api/settings` has `sound` (0 normal, 1 quiet, 2 off) and `buzzer: {mode, found, usable, pin}`; POST accepts
+- API: `/api/settings` has `sound` (0 loud, 1 quiet, 2 off, 3 medium) and `buzzer: {mode, found, usable, pin}`; POST accepts
   `sound` and `buzzer_mode` (0 only when found, 1 always). `POST /api/beep` (PIN; optional `sound` = volume to test
   before saving), `POST /api/buzzer_check` (PIN; checks again, answers `found`). `/api/diag` → `buzzer: {found, usable, sound}`.
 - Settings storage: the v12 settings (Home Assistant on/off, volume, buzzer mode + spare bytes) are saved under a
   second flash tag, so the v8-v11 record stays as it was and an older firmware still reads it.
-- Settings: `BUZZER_PIN`, `BUZZER_ACTIVE_LOW`, `BUZZER_DUTY_NORMAL`, `BUZZER_DUTY_QUIET`, `BUZZER_DETECT_US`,
+- Settings: `BUZZER_PIN`, `BUZZER_ACTIVE_LOW`, `BUZZER_DUTY_LOUD` / `_MEDIUM` / `_QUIET`, `BUZZER_DETECT_US`,
   `BUZZER_DETECT_MAX_US` in `src/config.h`.
 
 ### Fix: v11 never started from a firmware slot

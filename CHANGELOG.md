@@ -20,8 +20,16 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - New: `steamos/decky`, the Decky plugin; installed and updated by `install.sh` if Decky Loader is there.
 - Fixed: the monitor logged no GPU clock (and `bc250 stutters` said "0.0 h under GPU load") when it started before the GPU
   was ready, which the faster startup made common.
+- **A forgotten SSH window no longer stops *Turn off when not used*:** SSH now counts as use only if something came in
+  over it in the last 15 minutes (typing, a file copy), not just because it's open. For a long job you leave alone there
+  is a new command: `bc250 awake 2h` (or `30m`, `on`, `off`; without a time it shows the state).
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
+
+## v12.4.0 — 2026-12-19
+- **Three volume levels for the buzzer:** Loud / Medium / Quiet (and Off), on the phone page and in the Decky panel.
+  Loud is the old "Normal"; your setting stays. Log port: `sound loud|medium|quiet|off`. Not tested on real hardware yet.
+- For Medium in the Decky panel, run `steamos/install.sh` again after the update.
 
 ## v12.3.1 — 2026-12-18
 - **Fixed: the battery of Xbox controllers never showed.** Over Bluetooth LE (controller firmware 5.x) the level isn't in the

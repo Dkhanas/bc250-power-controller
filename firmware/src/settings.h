@@ -26,7 +26,8 @@ typedef struct {
     uint8_t spare[24];       // room for later settings (keeps the stored size the same)
 } settings_t;
 
-enum { SOUND_NORMAL = 0, SOUND_QUIET = 1, SOUND_OFF = 2 };
+// Stored in flash: don't renumber. Loud was called "Normal" up to v12.3; medium came later (v12.4), hence 3.
+enum { SOUND_LOUD = 0, SOUND_QUIET = 1, SOUND_OFF = 2, SOUND_MEDIUM = 3 };
 enum {
     BUZZER_MODE_AUTO = 0,    // found at start-up (or by "Check again") -> used; not found -> sounds disabled
     BUZZER_MODE_ON = 1,      // "I have one connected": used even when not found (e.g. a buzzer with a driver)

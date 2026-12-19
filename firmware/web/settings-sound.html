@@ -22,7 +22,8 @@
   <div class="card" id="vol">
     <label for="sound" style="margin-top:0">Button sounds <span id="msg" class="mut"></span></label>
     <select id="sound" onchange="saveNow({ sound: $('sound').value }, 'msg')">
-      <option value="0">Normal</option>
+      <option value="0">Loud</option>
+      <option value="3">Medium</option>
       <option value="1">Quiet</option>
       <option value="2">Off</option>
     </select>

@@ -61,7 +61,7 @@ void settings_load(void) {
     // broker means Home Assistant was in use (bc250_power_ha.uf2): keep it on.
     if (settings.magic2 != SETTINGS2_MAGIC) settings.ha_on = settings.mqtt_host[0] ? 1 : 0;
     if (settings.ha_on > 1) settings.ha_on = 0;
-    if (settings.sound > SOUND_OFF) settings.sound = SOUND_NORMAL;
+    if (settings.sound > SOUND_MEDIUM) settings.sound = SOUND_LOUD;
     if (settings.buzzer_mode > BUZZER_MODE_ON) settings.buzzer_mode = BUZZER_MODE_AUTO;
     if (settings.port_idle_only > 1) settings.port_idle_only = 0;
     settings.magic = SETTINGS_MAGIC;
@@ -77,7 +77,7 @@ void settings_load(void) {
 bool settings_ha_active(void) { return settings.ha_on && settings.mqtt_host[0]; }
 
 const char* settings_sound_name(int sound) {
-    return sound == SOUND_OFF ? "off" : sound == SOUND_QUIET ? "quiet" : "normal";
+    return sound == SOUND_OFF ? "off" : sound == SOUND_QUIET ? "quiet" : sound == SOUND_MEDIUM ? "medium" : "loud";
 }
 
 void settings_save(void) {
@@ -214,10 +214,11 @@ bool settings_command(const char* line) {
     if (starts(line, "sound")) {   // v12
         const char* a = line + 5;
         while (*a == ' ') a++;
-        int v = strcmp(a, "normal") == 0 ? SOUND_NORMAL : strcmp(a, "quiet") == 0 ? SOUND_QUIET
+        int v = strcmp(a, "loud") == 0 || strcmp(a, "normal") == 0 ? SOUND_LOUD   // "normal" = its name up to v12.3
+                : strcmp(a, "medium") == 0 ? SOUND_MEDIUM : strcmp(a, "quiet") == 0 ? SOUND_QUIET
                 : strcmp(a, "off") == 0 ? SOUND_OFF : -1;
         if (v < 0) {
-            printf("bc250: usage: sound normal | sound quiet | sound off   - now: %s\n", settings_sound_name(settings.sound));
+            printf("bc250: usage: sound loud | sound medium | sound quiet | sound off   - now: %s\n", settings_sound_name(settings.sound));
         } else {
             settings.sound = (uint8_t)v;
             settings_save();
@@ -244,7 +245,7 @@ bool settings_command(const char* line) {
     }
     if (strcmp(line, "beep") == 0) {   // v12: test sound
         if (!buzzer_usable()) buzzer_print_status();
-        else if (settings.sound == SOUND_OFF) printf("bc250: sounds are off - sound normal / sound quiet\n");
+        else if (settings.sound == SOUND_OFF) printf("bc250: sounds are off - sound loud / sound medium / sound quiet\n");
         buzzer_play(SND_TEST);
         return true;
     }

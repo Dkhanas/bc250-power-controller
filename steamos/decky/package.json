@@ -1,6 +1,6 @@
 {
   "name": "bc250",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "description": "BC-250 power controller panel for Decky Loader",
   "type": "module",
   "scripts": { "build": "rollup -c", "check": "tsc --noEmit" },

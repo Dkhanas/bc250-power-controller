@@ -47,7 +47,7 @@ async function load() {
   rows('ha', [['Home Assistant', !d.mqtt.on ? 'off' : !d.mqtt.set ? 'on, no broker set' : d.mqtt.connected ? 'connected' : 'not connected']]);
   const z = d.buzzer || {};
   rows('bz', [['Buzzer', z.found ? 'found' : z.usable ? 'not found, used anyway' : 'not connected'],
-              ['Sounds', !z.usable ? '-' : ['normal', 'quiet', 'off'][z.sound] || '']]);
+              ['Sounds', !z.usable ? '-' : ['loud', 'quiet', 'off', 'medium'][z.sound] || '']]);
 }
 load();
 setInterval(load, 5000);

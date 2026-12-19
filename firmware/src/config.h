@@ -14,8 +14,11 @@
 #define BUZZER_PIN_B        19   // GP19 (pin 25, next to pin 24): optional 2nd leg for the piezo = about twice as loud
                                  // (piezo between GP18 and GP19 instead of GP18 and GND). -1 = not used.
 #define BUZZER_ACTIVE_LOW   0    // 1 = a module that sounds on LOW (PNP driver; the check can't see those: "use it anyway")
-#define BUZZER_DUTY_NORMAL  50   // % of each tone period the pin is on: 50 = loudest
-#define BUZZER_DUTY_QUIET   6    // quieter: shorter pulses
+// Volume (v12.4: three levels) = % of each tone period the pin is on. Loudness follows sin(180 deg x duty), so half
+// the duty isn't half as loud: 50 = loudest, 14 = about -7 dB, 6 = about -15 dB (even steps).
+#define BUZZER_DUTY_LOUD    50
+#define BUZZER_DUTY_MEDIUM  14
+#define BUZZER_DUTY_QUIET   6
 // Check: pin pulled low, then released with the internal pull-up. Still low after BUZZER_DETECT_US = a piezo (a few
 // nF) or a driver transistor is connected. A bare pin reads high within ~1 us. Waits at most BUZZER_DETECT_MAX_US.
 #define BUZZER_DETECT_US    40

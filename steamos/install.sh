@@ -12,7 +12,8 @@
 #        /etc/bc250/powerkey.py + /etc/systemd/system/bc250-powerkey.service
 #   2. Pico log port without sudo, always at /dev/bc250:  /etc/udev/rules.d/70-bc250.rules
 #   3. `bc250` command (log, status, pair, autooff, wifi ...):  /etc/bc250/bc250, on PATH via ~/.bashrc
-#   4. SSH keep-awake: while an SSH session is open, tells the Pico "busy" every minute (firmware v11 auto-off):
+#   4. SSH keep-awake: while SSH is in use (not just open), or after `bc250 awake 2h`, tells the Pico "busy" every
+#      minute (firmware v11 auto-off):
 #      /etc/bc250/bc250-busy.sh + /etc/systemd/system/bc250-busy.service
 #   5. Monitor: temps, fans, GPU clock (5 s) and memory/disk stalls, swap, GPU clock dips (1 s) -> ~/bc250-logs
 #      (`bc250 temps`, `bc250 report`, `bc250 stutters`):
@@ -221,6 +222,9 @@ bc250 log              show the Pico's log, then new lines live (Ctrl+C to stop)
 bc250 status           one status line
 bc250 pair             open the 60 s pairing window
 bc250 autooff MIN|off  turn off after MIN minutes without use (firmware v11+)
+bc250 awake 2h|30m|on  don't turn off for that long, e.g. for a long job (on = until it's shut down)
+bc250 awake off        back to normal
+bc250 awake            show it, and whether SSH is in use
 bc250 wifi MODE        whileoff | always | request | off   (when Wi-Fi runs)
 bc250 wifi on          Wi-Fi on now for 30 min
 bc250 net              network status
@@ -252,7 +256,34 @@ send() {   # send a command, then show what the Pico answered
     exec 3>&-
     if [ -n "$out" ]; then echo "$out" | tail -n "${LINES_OUT:-5}"; else echo "Sent (no answer in the log)."; fi
 }
+AWAKE=/run/bc250/awake   # read by bc250-busy.sh
+awake() {
+    local now end n
+    now=$(cut -d. -f1 /proc/uptime)
+    case "${1:-}" in
+        "") ;;
+        off) rm -f "$AWAKE" || exit 1 ;;
+        on)  echo on > "$AWAKE" || exit 1 ;;
+        *)  if [[ "$1" =~ ^([1-9][0-9]{0,3})(h|m)$ ]]; then
+                n=${BASH_REMATCH[1]}
+                [ "${BASH_REMATCH[2]}" = h ] && n=$((n * 60))
+                echo $((now + n * 60)) > "$AWAKE" || exit 1
+            else
+                echo "Use a time like 2h or 30m, on, or off."; exit 1
+            fi ;;
+    esac
+    case "${1:-}" in   # count as use right now too, the helper looks only once a minute
+        ""|off) ;;
+        *) [ -n "$P" ] && [ -e "$P" ] && printf '\nbusy\n' | timeout 5 tee "$P" >/dev/null 2>&1 ;;
+    esac
+    end=$(cat "$AWAKE" 2>/dev/null)
+    if [ "$end" = on ]; then echo "Awake: on until the console is shut down (bc250 awake off ends it)"
+    elif [ -n "$end" ] && [ "$end" -gt "$now" ]; then echo "Awake: on for another $(((end - now + 59) / 60)) min"
+    else echo "Awake: off"; fi
+    bash /etc/bc250/bc250-busy.sh status
+}
 case "${1:-}" in
+    awake)      awake "${2:-}" ;;
     log)        need_port; stty -F "$P" raw -echo 2>/dev/null || true; exec cat "$P" ;;
     status|s)   LINES_OUT=1 send s ;;
     pair|p)     send p ;;
@@ -288,28 +319,69 @@ EOF
     # 4. SSH keep-awake
     cat > "$D/bc250-busy.sh" <<'EOF'
 #!/bin/bash
-# While someone is logged in over SSH, tell the Pico every minute that the console is in use (firmware v11 auto-off).
+# Tells the Pico every minute that the console is in use (firmware v11 auto-off) while one of these is true:
+#   - something came in over an SSH connection in the last SSH_IDLE_MIN minutes (typing, a file copy ...).
+#     A connection that is only open doesn't count, so a forgotten terminal can't keep the console on.
+#   - `bc250 awake 2h` is running (for a long job you leave alone)
+#   - bc250-steamos-setup.sh is running (must not be cut off)
 # USB log port (before firmware v12.1 only while no controller is connected), else the Pico's web page (only if its Wi-Fi is on).
-while true; do
-    if [ -n "$(ss -Htn state established '( sport = :22 )' 2>/dev/null)" ]; then
-        port=/dev/bc250
-        [ -e "$port" ] || port=$(ls /dev/serial/by-id/usb-Raspberry_Pi_BC-250_Power_Controller* 2>/dev/null | head -n1)
-        if [ -n "$port" ] && [ -e "$port" ]; then
-            printf '\nbusy\n' | timeout 5 tee "$port" >/dev/null 2>&1
-        else
-            curl -s -m 5 http://bc250.local/api/busy >/dev/null 2>&1
-        fi
+SSH_IDLE_MIN=15
+AWAKE=/run/bc250/awake   # written by `bc250 awake`: uptime in seconds when it ends, or "on". Gone after a restart.
+
+# minutes since the last incoming data of the most recently used SSH connection; nothing if there is none
+ssh_idle_min() {
+    ss -HtniO state established '( sport = :22 )' 2>/dev/null | awk '
+        { ms = match($0, /lastrcv:[0-9]+/) ? substr($0, RSTART + 8, RLENGTH - 8) + 0 : 0   # left out by ss = just now
+          if (!n++ || ms < min) min = ms }
+        END { if (n) print int(min / 60000) }'
+}
+awake() {
+    local end now
+    read -r end 2>/dev/null < "$AWAKE" || return 1
+    [ "$end" = on ] && return 0
+    now=$(cut -d. -f1 /proc/uptime)
+    [ "$end" -gt "$now" ] 2>/dev/null
+}
+in_use() {
+    awake && return 0
+    pgrep -f '^([^ ]*/)?bash ([^ ]*/)?bc250-steamos-setup\.sh' >/dev/null && return 0
+    local idle
+    idle=$(ssh_idle_min)
+    [ -n "$idle" ] && [ "$idle" -lt "$SSH_IDLE_MIN" ]
+}
+tell_pico() {
+    local port=/dev/bc250
+    [ -e "$port" ] || port=$(ls /dev/serial/by-id/usb-Raspberry_Pi_BC-250_Power_Controller* 2>/dev/null | head -n1)
+    if [ -n "$port" ] && [ -e "$port" ]; then
+        printf '\nbusy\n' | timeout 5 tee "$port" >/dev/null 2>&1
+    else
+        curl -s -m 5 http://bc250.local/api/busy >/dev/null 2>&1
     fi
+}
+
+if [ "${1:-}" = status ]; then   # for `bc250 awake`
+    idle=$(ssh_idle_min)
+    if [ -z "$idle" ]; then echo "SSH: not connected"
+    elif [ "$idle" -lt "$SSH_IDLE_MIN" ]; then echo "SSH: in use (last used $idle min ago)"
+    else echo "SSH: connected, but not used for $idle min - doesn't keep the console on"; fi
+    exit 0
+fi
+while true; do
+    if in_use; then tell_pico; fi
     sleep 60
 done
 EOF
     chmod 755 "$D/bc250-busy.sh"
-    cat > "$UNIT" <<'EOF'
+    cat > "$UNIT" <<EOF
 [Unit]
-Description=Tell the BC-250 power controller the console is in use while an SSH session is open
+Description=Tell the BC-250 power controller the console is in use (SSH in use, or bc250 awake)
 After=network-online.target
 
 [Service]
+# as the user, so that /run/bc250 (bc250 awake) is writable without sudo
+User=$USER_NAME
+RuntimeDirectory=bc250
+RuntimeDirectoryPreserve=yes
 ExecStart=/bin/bash /etc/bc250/bc250-busy.sh
 Restart=always
 RestartSec=10
