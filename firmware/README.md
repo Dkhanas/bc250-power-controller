@@ -704,6 +704,9 @@ everything works as in v12.5.
   firmware finds a mark in POWMAN scratch 1, takes over as "running" and lets the latch go only after its trial, so a crash during
   the trial doesn't cut the power either. Only for firmware that contains `BC250-POWER-KEEPS-CONSOLE-ON-1`. "Go back" still needs
   the console off. Log: `the console stayed on during the restart`.
+- **Watchdog also while the console is on** (`WATCHDOG_ON_MS` 8000; off: `WATCHDOG_OFF_MS` 3000). PS_ON stays latched the whole time the
+  console is on, so a watchdog restart doesn't cut it. POWMAN scratch 3 tells a planned restart (update) from a hang; after a hang
+  `/api/status` has `hang_restart: true` and the log `the Pico had stopped, the watchdog restarted it`. The Decky plugin shows a message.
 - **Trial after a page update works now.** The mark for it was in watchdog scratch 3, which the bootrom overwrites; it is in POWMAN
   scratch 0 now.
 - **Wi-Fi modes:** Automatic / Off. **Home Assistant is hidden** and doesn't run; saved broker settings stay

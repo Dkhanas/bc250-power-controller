@@ -29,6 +29,7 @@ typedef struct {
     int auto_off_min;       // v11: turn off after this many minutes without use, 0 = never
     long auto_off_in_s;     // v11: seconds until that shutdown, -1 = not counting (console not running / never)
     uint32_t restarts;      // v11: Pico self-restarts since power-on
+    bool hang_restart;      // v12.6: this start came from the watchdog, with the console on
     bool bt_on;             // v11: Bluetooth chip started (cyw43 init ok)
     bool bt_dead;           // v11: Bluetooth repairs didn't help (Pico restarts after the next power-off)
 } app_status_t;

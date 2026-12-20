@@ -749,12 +749,12 @@ static int status_json(char* b, int n) {
     k += snprintf(b + k, (size_t)(n - k),
                   "],\"pair\":{\"active\":%s,\"left\":%d,\"seq\":%lu,\"result\":\"%s\",\"name\":%s},\"setup\":%s,"
                   "\"wifi\":{\"mode\":%u,\"on\":%s,\"off_in\":%ld,\"ssid\":%s,\"up\":%s,\"last\":%s,\"rssi\":%ld},"
-                  "\"hosts\":[\"%s\",\"%s\"],\"frozen\":%s,\"auto_off\":{\"min\":%d,\"in\":%ld},\"version\":\"%s\",",
+                  "\"hosts\":[\"%s\",\"%s\"],\"frozen\":%s,\"hang_restart\":%s,\"auto_off\":{\"min\":%d,\"in\":%ld},\"version\":\"%s\",",
                   pi.active ? "true" : "false", pi.left_s, (unsigned long)pi.seq, pi.result, pn, ap_on ? "true" : "false",
                   settings.wifi_mode, wifi_allowed(t) ? "true" : "false",
                   (settings.wifi_mode != WIFI_MODE_ALWAYS && req_active(now_ms_net()))
                       ? (long)((req_until - now_ms_net()) / 1000) : -1L,
-                  ss, w == W_UP ? "true" : "false", lj, (long)last_rssi, pico_ip, page_ip, page_lost(t) ? "true" : "false",
+                  ss, w == W_UP ? "true" : "false", lj, (long)last_rssi, pico_ip, page_ip, page_lost(t) ? "true" : "false", s.hang_restart ? "true" : "false",
                   s.auto_off_min, s.auto_off_in_s,
                   FW_VERSION);
     if (k < n - 1) k += ota_status_json(b + k, n - k);   // v9: firmware slot / update result

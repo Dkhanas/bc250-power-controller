@@ -471,6 +471,15 @@ function updateStep(step: string, text: string) {
   });
 }
 
+// Sent by main.py: the Pico stopped answering (it restarts by itself), then it is back
+function picoLost() {
+  toaster.toast({ title: "Controllers stopped", body: "The Pico is restarting. Back in about 20 seconds.", icon: <Spinner style={{ width: 24, height: 24 }} />,
+    duration: 20000, critical: true });
+}
+function picoBack() {
+  toaster.toast({ title: "The Pico is back", body: "Press your controller's middle button.", icon: <FaGamepad />, duration: 15000, critical: true });
+}
+
 // Sent by main.py once after the console has started
 function wifiProblem(problem: string) {
   toaster.toast({
@@ -485,12 +494,16 @@ export default definePlugin(() => {
   addEventListener<[problem: string]>("wifi_problem", wifiProblem);
   addEventListener<[min: number]>("auto_off_warning", autoOffWarning);
   addEventListener<[step: string, text: string]>("update_step", updateStep);
+  addEventListener("pico_lost", picoLost);
+  addEventListener("pico_back", picoBack);
   return {
     name: "BC-250",
     content: <Content />,
     icon: <FaPowerOff />,
     onDismount() {
       removeEventListener<[step: string, text: string]>("update_step", updateStep);
+      removeEventListener("pico_lost", picoLost);
+      removeEventListener("pico_back", picoBack);
       removeEventListener<[min: number]>("auto_off_warning", autoOffWarning);
       removeEventListener<[problem: string]>("wifi_problem", wifiProblem);
     },

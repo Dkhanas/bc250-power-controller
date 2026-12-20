@@ -61,8 +61,10 @@ per-version "vN changes" section).
   Adding a web file means adding it to **both** `WEB_FILES` in `firmware/CMakeLists.txt` **and** `FILES` in
   `web/embed.cmake`. Pages are served by `net.c`; keep them small (served from flash through a limited lwIP send buffer).
 - **Buzzer:** `buzzer.c` – auto-detects a piezo on GP18 (optional second leg GP19), tone sequencer, named sounds.
-- **Restarting the Pico:** always through `app_before_restart()` (`main.c`), which latches PS_ON if the console is on (v12.6). Marks that
-  must survive a restart go into POWMAN scratch (0 = `ota.c`, 1-2 = `main.c`), not watchdog scratch 2-7: the bootrom uses those.
+- **Restarting the Pico:** PS_ON stays latched (pad isolation) the whole time the console is on (v12.6), so any restart keeps it on. A
+  restart on purpose goes through `app_before_restart()` (`main.c`) so the next start knows it wasn't a hang. Marks that must survive a
+  restart go into POWMAN scratch (0 = `ota.c`, 1-3 = `main.c`), not watchdog scratch 2-7: the bootrom uses those. The watchdog runs
+  always (8 s while on, 3 s while off).
 - stdio goes only into the RAM log (`log.c`), never to a UART: blocking output there delayed controllers (v12.6).
 
 ## Other parts

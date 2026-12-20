@@ -120,6 +120,9 @@ doesn't work, a message on the TV says so once after a start.
 **Update:** appears when there is a new version (the console looks every 6 hours and at every start; **Check for updates** at the bottom of the panel looks now). The panel then shows the steps (download, console, Pico, Pico restarts). The console
 stays on; the controllers stop for about 20 seconds at the last step, then press their middle button.
 
+**If the Pico hangs** while the console is on, it restarts by itself; a message on the TV says the controllers stopped, and when to
+press their middle button.
+
 **Turn off when not used:** the top of the panel shows the time left, and a message appears on the TV **10, 5 and 1 minute**
 before the console turns off, also over a game. Any controller button keeps it on. Game Mode only, not in Desktop Mode.
 

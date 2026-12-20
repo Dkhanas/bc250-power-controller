@@ -50,6 +50,9 @@ hardware yet.
   20 seconds; a message on the TV says so first. The console stays on even if the new firmware crashes: the Pico then goes back to
   the old one by itself.
 - Fixed: a firmware installed from the phone page was kept at once instead of being tried out first.
+- **If the Pico hangs while the console is on, it restarts by itself** after 8 seconds; the console stays on. A message on the TV says
+  the controllers stopped and, about 20 seconds later, to press their middle button. Before, a hung Pico kept the power on after the
+  console shut down, and the case button did nothing until the PSU was switched off.
 - **The phone page now also works while the console is on.** SteamOS shows it and talks to the Pico over USB; the Pico's Wi-Fi
   stays off, so it doesn't disturb the controllers. An open page moves between the two by itself.
 - The Pico's Wi-Fi comes on before the console goes off, so the page goes on. A shutdown can take up to 10 s longer.

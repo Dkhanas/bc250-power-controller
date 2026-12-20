@@ -11,6 +11,7 @@ import http.client
 import json
 import os
 import socket
+import time
 import urllib.parse
 
 try:
@@ -103,6 +104,38 @@ class AutoOffWarner:
         return show, 20 if nxt is None else min(self.MAX_WAIT, left - nxt + 0.5)
 
 
+class PicoWatch:
+    """Decides when to say that the Pico stopped (lost) and that it is back (back). A USB re-plug when a controller connects
+    takes ~2 s, so only a longer silence counts. An update has its own messages."""
+    LOST_S = 7
+
+    def __init__(self):
+        self.missing_since = None
+        self.told_lost = False
+        self.told_boot = None   # the hang restart already reported (by its start time)
+
+    def check(self, status, updating, now):
+        if not status:
+            if self.missing_since is None:
+                self.missing_since = now
+            if updating:
+                self.missing_since = now   # not a hang
+            elif not self.told_lost and now - self.missing_since >= self.LOST_S:
+                self.told_lost = True
+                return "lost"
+            return None
+        self.missing_since = None
+        boot = round(now - status.get("uptime", 0), -1)
+        hang = status.get("hang_restart") and status.get("uptime", 999) < 120 and boot != self.told_boot
+        if self.told_lost or hang:
+            self.told_lost = False
+            if hang:
+                self.told_boot = boot
+            if status.get("state") in ("RUNNING", "STOPPING"):
+                return "back"
+        return None
+
+
 def wifi_problem(status):
     """What to say on the TV about the Pico's Wi-Fi, "" = nothing. Its Wi-Fi is normally off while the console is on, so this
     goes by how the last connection ended ("" = not tried since the Pico got power: can't tell)."""
@@ -159,8 +192,32 @@ class Plugin:
                     decky.logger.warning("update: %s", e)
             await asyncio.sleep(3 if was else 10)
 
+    async def _pico_task(self):
+        """Messages on the TV if the Pico stops answering while the console is on: it restarts by itself (watchdog, firmware
+        v12.6+), the controllers come back after ~20 s once their middle button is pressed."""
+        watch = PicoWatch()
+        while True:
+            try:
+                status, err = await self._request("GET", "/api/status")
+                updating = False
+                if not status and not err.startswith(("The Pico isn't", "Connecting")):
+                    watch.missing_since = None   # the console's service itself is away (restart, install.sh): can't tell
+                    await asyncio.sleep(4)
+                    continue
+                if not status:
+                    u, _ = await self._request("GET", "/local/update")
+                    updating = bool(u and u.get("step") == "busy")
+                say = watch.check(status, updating, time.monotonic())
+                if say and decky:
+                    await decky.emit("pico_" + say)
+            except Exception as e:   # must never end this task
+                if decky:
+                    decky.logger.warning("pico watch: %s", e)
+            await asyncio.sleep(2 if watch.missing_since else 4)
+
     async def _main(self):
-        self.tasks = [asyncio.create_task(self._warn_task()), asyncio.create_task(self._update_task())]
+        self.tasks = [asyncio.create_task(self._warn_task()), asyncio.create_task(self._update_task()),
+                      asyncio.create_task(self._pico_task())]
 
     async def _unload(self):
         for task in getattr(self, "tasks", []):

@@ -66,13 +66,16 @@ static void set_state(state_t s) {
     state_since = now_ms();
 }
 
-// v12.6: the Pico can restart (firmware update) while the console runs. The RP2350 can latch a pin ("pad isolation"): it then
-// keeps its level through any restart of the chip, only a power cut clears it. KEEP_* tell the next firmware to leave it on.
-// The pin stays latched until the new firmware has proved itself, so one that crashes doesn't cut the power either.
-#define KEEP_MARK   powman_hw->scratch[1]   // survives every restart (watchdog scratch doesn't: the bootrom uses it)
-#define KEEP_ON_S   powman_hw->scratch[2]   // how long the console was on
-#define KEEP_MAGIC  0xBC2500A1u
+// v12.6: the Pico can restart while the console runs (firmware update, or the watchdog after a hang) without cutting its power.
+// The RP2350 can latch a pin ("pad isolation"): it then keeps its level through any restart of the chip, only a power cut clears
+// it. While the console is on, PS_ON stays latched the whole time and KEEP_MARK tells the next start to leave it on.
+#define KEEP_MARK    powman_hw->scratch[1]   // survives every restart (watchdog scratch doesn't: the bootrom uses it)
+#define KEEP_ON_S    powman_hw->scratch[2]   // how long the console has been on, kept up to date
+#define PLANNED      powman_hw->scratch[3]   // the last restart was on purpose (update, go back), not the watchdog
+#define KEEP_MAGIC   0xBC2500A1u
+#define PLANNED_MAGIC 0xBC2500A2u
 static bool psu_on, psu_latched;   // psu_on: what the pin does (a latched pin can't be read back)
+static bool hang_restart;           // this start: the watchdog restarted a hung Pico while the console was on
 
 static void psu_unlatch(void) {
     gpio_put(PIN_PSU, psu_on);
@@ -82,20 +85,23 @@ static void psu_unlatch(void) {
     KEEP_MARK = 0;
 }
 
+static void psu_latch(void) {
+    hw_set_bits(&pads_bank0_hw->io[PIN_PSU], PADS_BANK0_GPIO0_ISO_BITS);
+    psu_latched = true;
+    KEEP_MARK = KEEP_MAGIC;
+}
+
 static void psu(bool on) {
     psu_on = on;
     if (psu_latched) psu_unlatch();
     else gpio_put(PIN_PSU, on);
+    if (on) psu_latch();
 }
 
-// Right before any restart of the Pico
+// Right before a restart on purpose
 void app_before_restart(void) {
-    KEEP_MARK = 0;
-    if (!psu_on) return;
-    hw_set_bits(&pads_bank0_hw->io[PIN_PSU], PADS_BANK0_GPIO0_ISO_BITS);
-    psu_latched = true;
-    KEEP_ON_S = (now_ms() - psu_on_at) / 1000;
-    KEEP_MARK = KEEP_MAGIC;
+    PLANNED = PLANNED_MAGIC;
+    if (psu_on && !psu_latched) psu_latch();
 }
 
 // ------------------------------------------------------------------ debounced inputs
@@ -478,6 +484,7 @@ void app_get_status(app_status_t* st) {
     st->pairing = cyw43_ok && bt_pairing_active();
     auto_off_status(&st->auto_off_min, &st->auto_off_in_s);
     st->restarts = watchdog_hw->scratch[1];
+    st->hang_restart = hang_restart;
     st->bt_on = cyw43_ok;
     st->bt_dead = bt_dead;
     st->pads = 0;
@@ -745,8 +752,10 @@ static void app_tick(uint32_t t) {
 int main(void) {
     // PSU control first: make sure it is (and stays) off - or on, if the Pico restarted with the console running
     bool keep_on = KEEP_MARK == KEEP_MAGIC;
+    hang_restart = keep_on && PLANNED != PLANNED_MAGIC;
+    PLANNED = 0;
     if (keep_on) {
-        psu_on = psu_latched = true;   // the mark stays too, until psu_unlatch()
+        psu_on = psu_latched = true;   // the mark stays too, until the console goes off
     } else {
         KEEP_MARK = 0;
         gpio_init(PIN_PSU);
@@ -820,7 +829,8 @@ int main(void) {
     state_since = t0;
 
     if (keep_on) {
-        printf("bc250: the console stayed on during the restart\n");
+        printf("bc250: the console stayed on during the restart%s\n",
+               hang_restart ? " - the Pico had stopped, the watchdog restarted it" : "");
         psu_was_ever_on = true;
         psu_on_at = t0 - KEEP_ON_S * 1000u;
         tpm_db.stable = tpm_db.last_raw = gpio_get(PIN_TPM);
@@ -841,18 +851,15 @@ int main(void) {
         bool trial = ota_trial();
         ota_task(t, cyw43_ok && bt_stack_ready());   // v9: keep a new firmware once it runs properly
         if (trial && !ota_trial()) wd_armed = false;   // v12.6: the bootrom switched the watchdog off while keeping it
-        if (psu_latched && !ota_trial()) psu_unlatch();
+        if (psu_on) KEEP_ON_S = (t - psu_on_at) / 1000;   // for a restart
         if (ctx) async_context_release_lock(ctx);
 
-        // Watchdog while the PSU is off: if anything hangs, the Pico restarts by itself. Also for a firmware on trial: it then
-        // goes back to the old one, and the latched pin keeps the console on
-        if (state == ST_OFF || (ota_trial() && psu_latched)) {
-            if (!wd_armed) { watchdog_enable(WATCHDOG_OFF_MS, true); wd_armed = true; }
-            watchdog_update();
-        } else if (wd_armed) {
-            watchdog_disable();
-            wd_armed = false;
-        }
+        // Watchdog: if anything hangs, the Pico restarts by itself. v12.6: also while the console is on (the latched pin keeps it
+        // on, controllers come back after ~20 s); up to v12.5 only while it was off. Longer limit then.
+        uint32_t wd_ms = psu_on ? WATCHDOG_ON_MS : WATCHDOG_OFF_MS;
+        static uint32_t wd_set;
+        if (!wd_armed || wd_set != wd_ms) { watchdog_enable(wd_ms, true); wd_armed = true; wd_set = wd_ms; }
+        watchdog_update();
         sleep_us(500);
     }
 }

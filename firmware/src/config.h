@@ -80,6 +80,7 @@
 // While the PSU is off a hardware watchdog restarts the Pico if the firmware ever stops
 // running for this long. (Not armed while the PSU is on, so a restart can never cut power.)
 #define WATCHDOG_OFF_MS         3000
+#define WATCHDOG_ON_MS          8000    // v12.6: console on (a restart then stops the controllers ~20 s, so only for a real hang)
 
 // ---------------------------------------------------------------- Bluetooth self-healing (v4)
 // Seen on the real build: after a day or so in standby the button still worked but controllers
