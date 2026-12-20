@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""BC-250: the phone page while the console is on (firmware v12.6+). Installed by steamos/install.sh as bc250-page.
+"""BC-250: the phone page while the console is on (firmware v1.0.0+). Installed by steamos/install.sh as bc250-page.
 
 The page lives in the Pico. While the console is on the Pico's Wi-Fi is off, so this service passes every request on to
 the Pico over USB (/dev/bc250) and the answer back:  phone -> home network -> this service -> USB -> Pico.
@@ -16,6 +16,7 @@ Only the Python standard library. Runs as the normal user.
 import base64
 import collections
 import fcntl
+import hashlib
 import http.client
 import http.server
 import ipaddress
@@ -46,9 +47,12 @@ STATE = os.path.join(os.environ.get("STATE_DIRECTORY", "/tmp"), "firmware.json")
 UPDATE_SOCKET = os.environ.get("BC250_UPDATE_SOCKET", "/run/bc250-update.sock")    # root: bc250-update.sh
 UPDATE_STATUS = os.environ.get("BC250_UPDATE_STATUS", "/run/bc250-update/status")  # what it is doing, one line
 LATEST_URL = os.environ.get("BC250_LATEST_URL", "https://github.com/Dkhanas/bc250-power-controller/releases/latest")
+DEV_URL = os.environ.get("BC250_DEV_URL", "https://api.github.com/repos/Dkhanas/bc250-power-controller/git/ref/tags/dev-build")
+CHANNEL = os.path.join(os.environ.get("STATE_DIRECTORY", "/tmp"), "channel")   # "dev" = updates from the dev branch (testing)
+SOURCE = os.environ.get("BC250_SOURCE_FILE", "/etc/bc250/source")   # from install.sh: the commit (or release) installed
 LOOK_S = 6 * 3600   # for a newer release
 NAME = "bc250.local"
-OLD_FIRMWARE_S = 6  # port there this long, never an answer: firmware before v12.6
+OLD_FIRMWARE_S = 6  # port there this long, never an answer: firmware too old for it
 ALIVE_S = 4         # "page ADDRESS" this often; the Pico waits 15 s (PAGE_LOST_MS in config.h)
 POLL_S = 4          # the Pico's log lines wake us earlier when something changes
 HANDOVER_S = 10
@@ -78,9 +82,13 @@ def say(*a):
 
 
 def numbers(version):
-    """"v12.6.0" -> (12, 6, 0), () if it isn't one."""
-    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", (version or "").strip())
-    return tuple(map(int, m.groups())) if m else ()
+    """"v1.2.0" -> (1, 1, 2, 0, 1); a test build "v1.2.1-dev" -> (1, 1, 2, 1, 0): older than the release v1.2.1. The numbers were
+    started at v1 on 21 Dec 2026: older numbers (9 and up) come first. () if it isn't one."""
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(-dev)?", (version or "").strip())
+    if not m:
+        return ()
+    major = int(m[1])
+    return (0 if major >= 9 else 1, major, int(m[2]), int(m[3]), 0 if m[4] else 1)
 
 
 def read(path):
@@ -206,7 +214,7 @@ class Pico:
         if not os.path.exists(PORT):
             return "The Pico isn't connected. Plug its USB cable into the console."
         if self.fd is not None and self.answered_at < self.opened_at and time.monotonic() - self.opened_at > OLD_FIRMWARE_S:
-            return "The Pico needs newer firmware (v12.6 or later). Turn the console off and update it on the phone page."
+            return "The Pico needs newer firmware. Turn the console off and install the newest one on the phone page (Settings → Firmware)."
         return "Connecting to the Pico. One moment."
 
     def line(self, text):
@@ -397,12 +405,32 @@ class Updates:
         self.busy = threading.Lock()
 
     # ---- is there something newer on GitHub?
+    @staticmethod
+    def channel():
+        return "dev" if read(CHANNEL) == "dev" else "release"
+
+    def set_channel(self, ch):
+        try:
+            with open(CHANNEL, "w", encoding="utf-8") as f:
+                f.write("dev" if ch == "dev" else "release")
+        except OSError as e:
+            say("channel:", e)
+            return False
+        self.latest = ""
+        self.look()
+        return True
+
     def look(self):
         try:
-            with urllib.request.urlopen(LATEST_URL, timeout=15) as r:   # leads to .../releases/tag/vX.Y.Z
-                self.latest = r.geturl().rsplit("/", 1)[-1]
+            if self.channel() == "dev":   # newest test build (GitHub builds every push to dev): "dev 1a2b3c4", its commit
+                req = urllib.request.Request(DEV_URL, headers={"User-Agent": "bc250", "Accept": "application/vnd.github+json"})
+                with urllib.request.urlopen(req, timeout=15) as r:
+                    self.latest = "dev " + json.loads(r.read())["object"]["sha"][:7]
+            else:
+                with urllib.request.urlopen(LATEST_URL, timeout=15) as r:   # leads to .../releases/tag/vX.Y.Z
+                    self.latest = r.geturl().rsplit("/", 1)[-1]
             return True
-        except (OSError, ValueError):
+        except (OSError, ValueError, KeyError):
             return False   # no internet: next time
 
     def look_forever(self):
@@ -422,13 +450,32 @@ class Updates:
             return False
 
     # ---- the Pico's firmware
+    _hash = (None, "")
+
+    def file_id(self):
+        """Short hash of the firmware file (cached by its time stamp): on dev the version number often stays while the code changes."""
+        try:
+            stamp = os.stat(FIRMWARE).st_mtime_ns
+        except OSError:
+            return ""
+        if self._hash[0] != stamp:
+            try:
+                with open(FIRMWARE, "rb") as f:
+                    self._hash = (stamp, hashlib.sha256(f.read()).hexdigest()[:16])
+            except OSError:
+                return ""
+        return self._hash[1]
+
     def firmware_state(self):
-        wanted = read(VERSION)
+        wanted, file = read(VERSION), self.file_id()
         try:
             st = json.loads(read(STATE) or "{}")
         except ValueError:
             st = {}
-        return st if st.get("version") == wanted else {"version": wanted, "tries": 0, "done": False}
+        if st.get("version") == wanted and st.get("file", file) == file:
+            st["file"] = file
+            return st
+        return {"version": wanted, "file": file, "tries": 0, "done": False, "sent": False}
 
     def keep(self, st):
         try:
@@ -444,7 +491,10 @@ class Updates:
         wanted, has = numbers(st["version"]), numbers(status.get("version"))
         if not wanted or not has or st["done"]:
             return
-        if has >= wanted:
+        # Testing (dev): every new file goes to the Pico once (then it is "sent"), whatever its number says.
+        # Stable: only a higher version, so "go back" on the phone page stays.
+        need = not st.get("sent") if self.channel() == "dev" else has < wanted
+        if not need:
             st["done"] = True
             self.failed = ""
             return self.keep(st)
@@ -495,7 +545,9 @@ class Updates:
             st = self.app.status
             if not st or st.get("uptime", 0) > time.monotonic() - t0 + 3 or st.get("fw", {}).get("trial"):
                 continue
-            return "" if numbers(st.get("version")) >= numbers(wanted) else \
+            if st.get("hang_restart"):   # it went back to the old one after a crash (equal version numbers on dev)
+                return "The new Pico firmware didn't work. The Pico went back to the old one, you can go on playing."
+            return "" if st.get("version") == wanted else \
                 "The new Pico firmware didn't work. The Pico went back to the old one, you can go on playing."
         return "The Pico doesn't answer. Turn the console off and on again."
 
@@ -508,6 +560,7 @@ class Updates:
             say(f"sending firmware {wanted} to the Pico")
             live = self.transfer(data, wanted, now)
             st["tries"] += 1
+            st["sent"] = True
             self.failed = ""
             if not live:
                 return say("the Pico has it, it starts when the console goes off")
@@ -578,6 +631,8 @@ class Updates:
         now = time.monotonic()
         # between install.sh and the Pico's turn (this service restarts in between): still the same update
         old = numbers(status.get("version")) < numbers(have) if status.get("version") else now - self.started < 12
+        if self.channel() == "dev" and status.get("version"):
+            old = not st.get("sent")   # Testing: every new file goes to the Pico, whatever its number
         waiting = (self.fresh() and old and not st["done"] and st["tries"] < 2 and not self.failed
                    and status.get("state", "RUNNING") == "RUNNING")
         try:
@@ -608,7 +663,11 @@ class Updates:
             busy(2, 35, "One moment.")
         elif done_now or (self.finished and now - self.finished < DONE_S):
             out.update(step="done", text="Press your controller's middle button if it doesn't react.")
-        newer = numbers(self.latest) > numbers(have) > ()
+        if self.latest.startswith("dev "):
+            newer = self.latest[4:] != read(SOURCE)[:7]
+        else:
+            newer = numbers(self.latest) > numbers(have) > ()
+        out["channel"], out["source"] = self.channel(), read(SOURCE)[:7]
         if newer and out["step"] == "done":
             out.update(step="", text="")
         out["available"] = doing.startswith("error") or (out["step"] in ("", "error") and newer)
@@ -642,7 +701,7 @@ class App:
         while not self.stopping:
             self.wake.clear()
             self.ip = my_ip()
-            # (status: only a Pico that knows this protocol, firmware v12.6+)
+            # (status: only a Pico that knows this protocol)
             if self.listening and self.ip and self.status and time.monotonic() - alive_at >= ALIVE_S - 0.5:
                 if self.pico.line("page " + self.ip):
                     alive_at = time.monotonic()
@@ -944,6 +1003,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/local/update":
             if method == "POST" and not app.updates.start():
                 return self.send(409, {"ok": False, "msg": "The update didn't start. Run install.sh again."})
+            return self.send(200, {"ok": True, **app.updates.state()})
+        if path == "/local/channel":   # updates from releases (default) or the dev branch
+            if method == "POST":
+                ch = urllib.parse.parse_qs(body).get("channel", [""])[0]
+                if ch not in ("release", "dev") or not app.updates.set_channel(ch):
+                    return self.send(400, {"ok": False, "msg": "Not saved. Try again."})
             return self.send(200, {"ok": True, **app.updates.state()})
         if path == "/local/look":   # for a new release, now (the panel's "Check for updates")
             if not app.updates.look():

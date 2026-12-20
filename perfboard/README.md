@@ -4,7 +4,7 @@
 > with the latch facing the wall, **pin 1 is at the FRONT end** (pins 12/24 at the back), and the two rows are **5.5 mm apart**, not 4.2 mm.
 > A perfboard wired exactly per this map would put 12 V on the GND traces. If you build one, wire the ATX pins by
 > **wire colour** (purple 5VSB, yellow 12V, green PS_ON, black GND), not by the hole positions below.
-> The PCB in [`../pcb/`](../pcb/) (v9) is correct.
+> The PCB in [`../pcb/`](../pcb/) is correct.
 
 ## Drawings
 

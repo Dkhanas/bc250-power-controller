@@ -1,4 +1,4 @@
-// v12: optional buzzer (passive piezo, e.g. KY-006) on BUZZER_PIN (GP18) and GND: short sounds for the case button,
+// optional buzzer (passive piezo, e.g. KY-006) on BUZZER_PIN (GP18) and GND: short sounds for the case button,
 // pairing and the auto-off warning. Played by a non-blocking tone sequencer on the pin's PWM.
 //
 // Whether one is connected is checked at start-up (and on "Check again"): a piezo is a small capacitor, so the pin,

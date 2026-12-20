@@ -28,7 +28,7 @@ volatile uint32_t bt_ev_connected, bt_ev_system_button, bt_ev_activity, bt_ev_in
 typedef struct {
     uni_hid_device_t* dev;
     uint32_t prev_buttons;
-    int32_t used_axes[6];   // v11: sticks + triggers when last counted as "used" (auto-off)
+    int32_t used_axes[6];   // sticks + triggers when last counted as "used" (auto-off)
     report_parse_input_report_fn_t orig_input;
     report_parse_feature_report_fn_t orig_feature;
     // feature-report fetching
@@ -44,9 +44,9 @@ static bt_slot_t bs[MAX_PADS];
 static volatile uint32_t h_ready_events;     // health check: a controller became ready
 static volatile bool h_acl_pending;          // link up, controller not ready yet
 static volatile uint32_t h_acl_up_at;
-static volatile hci_con_handle_t h_le_pending = HCI_CON_HANDLE_INVALID;   // v10: BLE link not ready yet
-static volatile uint8_t h_le_fails;          // v10: BLE links in a row that dropped before ready
-// v10: reset BTstack's Device Information client, deferred to the BTstack run loop so every handler of the
+static volatile hci_con_handle_t h_le_pending = HCI_CON_HANDLE_INVALID;   // BLE link not ready yet
+static volatile uint8_t h_le_fails;          // BLE links in a row that dropped before ready
+// reset BTstack's Device Information client, deferred to the BTstack run loop so every handler of the
 // current disconnect event (GATT client included) has finished. Resetting it from inside the event could make a
 // GATT "query complete" for the old link reach a client that no longer knows the handle (NULL -> crash).
 static btstack_context_callback_registration_t dis_reset_cb;
@@ -61,18 +61,18 @@ static void dis_reset_later(void) {
 
 static void bt_note_ready(void) {
     h_ready_events++;
-    h_acl_pending = false;                   // v10: was never cleared, so a good connect looked "stuck"
+    h_acl_pending = false;                   // was never cleared, so a good connect looked "stuck"
     h_le_pending = HCI_CON_HANDLE_INVALID;
     h_le_fails = 0;
 }
 
-// ------------------------------------------------------------------ pairing window (v7)
+// ------------------------------------------------------------------ pairing window
 static bool pair_on;
 static uint32_t pair_until;
 static bd_addr_t pair_addr;
 static bool pair_addr_set;
 static bd_addr_t ign_addr;      // rate-limit the "ignored" log line
-static uint32_t pair_seq;       // v8: bumped when a pairing window ends (paired / timed out)
+static uint32_t pair_seq;       // bumped when a pairing window ends (paired / timed out)
 static char pair_res[8];        // "paired" / "timeout"
 static char pair_name[24];
 static uint32_t ign_logged_at;
@@ -319,8 +319,8 @@ static void p_init(int argc, const char** argv) {
 static void p_on_init_complete(void) {
     // Paired controllers are kept in flash; they reconnect when you press their PS/Xbox/Home button.
     // Scanning stays on, but controllers in pairing mode are only taken while the pairing window
-    // is open (v7; v9: double-click the case button); bonded BLE pads need scanning to reconnect.
-    // v12.1.2: BTstack's defaults, except the link timeout (0.72 s there)
+    // is open; bonded BLE pads need scanning to reconnect.
+    // BTstack's defaults, except the link timeout (0.72 s there)
     gap_set_connection_parameters(0x0060, 0x0030, 0x0008, 0x0018, 4, BT_LE_LINK_TIMEOUT_MS / 10, 0, 0);
     uni_bt_list_keys_unsafe();
     uni_bt_start_scanning_and_autoconnect_unsafe();
@@ -333,7 +333,7 @@ static uni_error_t p_on_device_discovered(bd_addr_t addr, const char* name, uint
         (minor & UNI_BT_COD_MINOR_MICE) == UNI_BT_COD_MINOR_MICE)
         return UNI_ERROR_IGNORE_DEVICE;   // gamepads only
 
-    // v7: a controller found by scanning is in pairing mode (or is a bonded BLE pad reconnecting).
+    // a controller found by scanning is in pairing mode (or is a bonded BLE pad reconnecting).
     // Only take it while the pairing window is open, so pairing it with a phone/PC isn't hijacked.
     if (bt_pairing_active()) {
         bd_addr_copy(pair_addr, addr);
@@ -354,7 +354,7 @@ static uni_error_t p_on_device_discovered(bd_addr_t addr, const char* name, uint
 
 static void p_on_device_connected(uni_hid_device_t* d) { ARG_UNUSED(d); }
 
-static void kb_note_battery(int slot);   // v12.3: below, with the controller registry
+static void kb_note_battery(int slot);   // below, with the controller registry
 
 static void p_on_device_disconnected_slot(int i) {
     if (pads[i].used) kb_note_battery(i);   // before the slot is cleared
@@ -384,7 +384,7 @@ static uni_error_t p_on_device_ready(uni_hid_device_t* d) {
     else if (d->controller_type == CONTROLLER_TYPE_PS4Controller) p->kind = NAT_DS4;
     else if (d->controller_type == CONTROLLER_TYPE_SwitchProController) p->kind = NAT_SWITCH;
     p->pid = d->product_id;
-    p->battery = 0;   // v11: no value from a controller that used this slot before
+    p->battery = 0;   // no value from a controller that used this slot before
     p->bat_level = 0;
     p->charging = p->usb_power = false;
     uni_bt_conn_get_address(&d->conn, p->mac);
@@ -420,7 +420,7 @@ static uni_error_t p_on_device_ready(uni_hid_device_t* d) {
         pair_seq++;
         logi("bc250: new controller %s paired - pairing window closed\n", bd_addr_to_str(d->conn.btaddr));
     }
-    kb_note_ready(d);   // v6/v8: remember this controller and back up its pairing key
+    kb_note_ready(d);   // remember this controller and back up its pairing key
     logi("bc250: controller ready in slot %d (kind %d, pid %04x)\n", i, p->kind, p->pid);
     return UNI_ERROR_SUCCESS;
 }
@@ -430,7 +430,7 @@ static void p_on_controller_data(uni_hid_device_t* d, uni_controller_t* ctl) {
     int i = slot_of(d);
     if (i < 0) return;
     const uni_gamepad_t* gp = &ctl->gamepad;
-    // v8: battery. v11: Bluepad32 clears its data before every report, and the Xbox sends its battery only now and
+    // battery. Bluepad32 clears its data before every report, and the Xbox sends its battery only now and
     // then (report 4), so keep the last real value. And Xbox's "battery strength" byte isn't 0-255 but flags
     // (O R E C M M L L: online, -, error, charging, power source, level 0-3), see xpadneo docs/reports.
     if (d->controller_type == CONTROLLER_TYPE_XBoxOneController) {
@@ -452,7 +452,7 @@ static void p_on_controller_data(uni_hid_device_t* d, uni_controller_t* ctl) {
         bt_ev_input++;
     }
     bs[i].prev_buttons = now_buttons;
-    // v11: a stick or trigger moved clearly (not just noise / drift) also counts as "used"
+    // a stick or trigger moved clearly (not just noise / drift) also counts as "used"
     const int32_t ax[6] = {gp->axis_x, gp->axis_y, gp->axis_rx, gp->axis_ry, gp->brake, gp->throttle};
     for (int k = 0; k < 6; k++) {
         int32_t dlt = ax[k] - bs[i].used_axes[k];
@@ -494,18 +494,18 @@ static struct uni_platform platform = {
     .get_property = p_get_property,
 };
 
-// ------------------------------------------------------------------ controller registry + pairing key guard (v6/v8)
+// ------------------------------------------------------------------ controller registry + pairing key guard 
 // Bluepad32 deletes a controller's stored link key whenever opening its L2CAP channel fails once
 // (uni_bt_bredr.c, on_l2cap_channel_opened). After that the controller keeps reconnecting with its
 // key, the Pico has none, and only re-pairing helps. We keep our own copy of every key that worked
 // (in the same flash TLV store, under our own tags) and put it back as soon as it disappears.
-// v8: the same table remembers each controller's name and type for the web page's controller list,
+// the same table remembers each controller's name and type for the web page's controller list,
 // including Bluetooth LE controllers (no classic key to guard; their bond is in BTstack's LE device db).
 
 #define KEYBK_MAX 8
 #define KEYBK_TAG(i) (0x42434B00u | (uint32_t)(i))   // 'B' 'C' 'K' + index
 
-typedef struct {   // v6 layout (24 bytes), still read
+typedef struct {   // old layout (24 bytes), still read
     bd_addr_t addr;
     link_key_t key;
     uint8_t type;
@@ -520,8 +520,8 @@ typedef struct {
     char name[24];
     uint8_t le;       // 1 = Bluetooth LE controller (no classic key)
     uint8_t ctype;    // 1 DualShock 4, 2 DualSense, 3 Switch Pro, 4 Xbox, 5 8BitDo, 0 other
-    uint8_t last_bat;   // v12.3: battery when it was last connected, % + 1, 0 = unknown (spare byte before v12.3)
-    uint8_t last_lvl;   // v12.3: same as Xbox level 1-4 (critical .. full), 0 = exact % / unknown
+    uint8_t last_bat;   // battery when it was last connected, % + 1, 0 = unknown
+    uint8_t last_lvl;   // same as Xbox level 1-4 (critical .. full), 0 = exact % / unknown
 } keybk_t;
 
 static keybk_t kb[KEYBK_MAX];
@@ -549,7 +549,7 @@ static void kb_load(void) {
             e.name[sizeof(e.name) - 1] = 0;
             kb[i] = e;
             n++;
-        } else if (got == (int)sizeof(keybk_v6_t)) {   // backup from v6/v7: no name yet
+        } else if (got == (int)sizeof(keybk_v6_t)) {   // old backup without a name
             keybk_v6_t o;
             if (impl->get_tag(ctx, KEYBK_TAG(i), (uint8_t*)&o, sizeof(o)) == (int)sizeof(o) && o.valid == 1) {
                 bd_addr_copy(kb[i].addr, o.addr);
@@ -635,7 +635,7 @@ static int bat_pct(uint8_t b) {   // Bluepad32 1..251+ -> %, -1 = unknown
     return p > 100 ? 100 : p;
 }
 
-// v12.3: a controller disconnects: keep its battery level for the web page. Flash write only if it changed. A
+// a controller disconnects: keep its battery level for the web page. Flash write only if it changed. A
 // controller that reported nothing (too short, or running on the cable) keeps the older value.
 static void kb_note_battery(int slot) {
     int p = bat_pct(pads[slot].battery);
@@ -671,7 +671,7 @@ static void kb_task(uint32_t t) {
     }
 }
 
-// ---- controller list + pairing status for the web page (v8)
+// ---- controller list + pairing status for the web page
 void bt_pairing_info(bt_pair_info_t* pi) {
     pi->active = bt_pairing_active();
     pi->left_s = pi->active ? (int)((pair_until - pw_now()) / 1000) : 0;
@@ -680,7 +680,7 @@ void bt_pairing_info(bt_pair_info_t* pi) {
     snprintf(pi->name, sizeof(pi->name), "%s", pair_name);
 }
 
-static int lel_signal(const bd_addr_t addr);   // v12.2: below, with the Bluetooth LE links
+static int lel_signal(const bd_addr_t addr);   // below, with the Bluetooth LE links
 
 int bt_controllers(bt_ctrl_info_t* out, int max) {
     if (!kb_loaded) kb_load();
@@ -693,7 +693,7 @@ int bt_controllers(bt_ctrl_info_t* out, int max) {
         snprintf(c->name, sizeof(c->name), "%s", kb[i].name[0] ? kb[i].name : ctype_name(kb[i].ctype));
         c->battery = -1;
         static const char* const lv[] = {"", "critical", "low", "medium", "full"};
-        c->last = (int)kb[i].last_bat - 1;   // v12.3
+        c->last = (int)kb[i].last_bat - 1;
         snprintf(c->last_level, sizeof(c->last_level), "%s", lv[kb[i].last_lvl < 5 ? kb[i].last_lvl : 0]);
         for (int s = 0; s < MAX_PADS; s++) {
             if (pads[s].used && bs[s].dev && bd_addr_cmp(bs[s].dev->conn.btaddr, kb[i].addr) == 0) {
@@ -742,7 +742,7 @@ bool bt_forget(const char* addr_str) {
     return found;
 }
 
-// ------------------------------------------------------------------ health check + recovery (v5)
+// ------------------------------------------------------------------ health check + recovery
 // Every BT_HEALTH_PERIOD_MS we send HCI "Read Scan Enable" (harmless). The answer proves the radio is
 // alive AND tells whether page scan is on, i.e. whether a paired controller can connect at all.
 // We also watch incoming connection attempts: a controller that keeps knocking but never becomes
@@ -778,7 +778,7 @@ static const char* rec_reason = "";
 
 static uint32_t ms_now(void) { return to_ms_since_boot(get_absolute_time()); }
 
-// ---- v12.1.2: Bluetooth LE links (Xbox): longer timeout + signal strength
+// ---- Bluetooth LE links (Xbox): longer timeout + signal strength
 // A link counts as lost when nothing is heard for the "supervision timeout". BTstack's default is only 720 ms, so a
 // short gap in the signal dropped the controller for 4-10 s (seen 17 Dec 2026, reason 0x08). We ask for
 // BT_LE_LINK_TIMEOUT_MS instead, and once more if the controller has set a shorter one itself.
@@ -790,7 +790,7 @@ typedef struct {
     int8_t rssi, rssi_min;     // dBm, 0 = not measured yet
     uint32_t changed_at;
     int bat;                   // last battery level in %, -1 = unknown
-    uint32_t bat_at;           // v12.3.1: battery last asked for, 0 = not yet
+    uint32_t bat_at;           // battery last asked for, 0 = not yet
 } le_link_t;
 static le_link_t lel[MAX_PADS] = {[0 ... MAX_PADS - 1] = {.h = HCI_CON_HANDLE_INVALID}};
 
@@ -800,7 +800,7 @@ static le_link_t* lel_find(hci_con_handle_t h) {
     return NULL;
 }
 
-static int lel_signal(const bd_addr_t addr) {   // v12.2
+static int lel_signal(const bd_addr_t addr) {
     for (int i = 0; i < MAX_PADS; i++)
         if (lel[i].h != HCI_CON_HANDLE_INVALID && bd_addr_cmp(lel[i].addr, addr) == 0) return lel[i].rssi;
     return 0;
@@ -840,7 +840,7 @@ static void lel_down(hci_con_handle_t h, uint8_t reason) {
     l->h = HCI_CON_HANDLE_INVALID;
 }
 
-// v12.3.1: over Bluetooth LE the battery isn't in the controller's own reports (that was Xbox firmware before 5.x), it
+// over Bluetooth LE the battery isn't in the controller's own reports (that was Xbox firmware before 5.x), it
 // is in the standard "Battery Level" characteristic (0x2A19, in %), which has to be read.
 #define UUID_BATTERY_LEVEL 0x2A19
 
@@ -885,7 +885,7 @@ static void lel_task(uint32_t t) {
                 l->bat = p > 100 ? 100 : p;
             }
         // the controller asked for a shorter timeout after connecting: ask for ours (at most twice per link)
-        bool slow = l->interval > BT_LE_INTERVAL_MAX;   // v12.6: or left the link slow
+        bool slow = l->interval > BT_LE_INTERVAL_MAX;   // or left the link slow
         if ((slow || l->timeout < BT_LE_LINK_TIMEOUT_MS / 10) && l->asked < 2 && t - l->changed_at >= 3000 && l->interval &&
             (1u + l->latency) * l->interval * 5u / 2u < BT_LE_LINK_TIMEOUT_MS) {
             l->asked++;
@@ -935,8 +935,8 @@ static void health_hci_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             }
             break;
         }
-        case HCI_EVENT_LE_META:   // v10: Bluetooth LE controllers (Xbox) connect this way
-            if (hci_event_le_meta_get_subevent_code(packet) == HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE) {   // v12.1.2
+        case HCI_EVENT_LE_META:   // Bluetooth LE controllers (Xbox) connect this way
+            if (hci_event_le_meta_get_subevent_code(packet) == HCI_SUBEVENT_LE_CONNECTION_UPDATE_COMPLETE) {
                 le_link_t* l = lel_find(hci_subevent_le_connection_update_complete_get_connection_handle(packet));
                 uint8_t st = hci_subevent_le_connection_update_complete_get_status(packet);
                 if (!l || l->h == HCI_CON_HANDLE_INVALID) break;
@@ -969,7 +969,7 @@ static void health_hci_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
                      hci_subevent_le_connection_complete_get_supervision_timeout(packet) * 10u);
             }
             break;
-        case GAP_EVENT_RSSI_MEASUREMENT: {   // v12.1.2
+        case GAP_EVENT_RSSI_MEASUREMENT: {
             hci_con_handle_t h = gap_event_rssi_measurement_get_con_handle(packet);
             le_link_t* l = h == HCI_CON_HANDLE_INVALID ? NULL : lel_find(h);
             int8_t r = (int8_t)gap_event_rssi_measurement_get_rssi(packet);
@@ -985,7 +985,7 @@ static void health_hci_handler(uint8_t packet_type, uint16_t channel, uint8_t* p
             if (h_acl_pending) h_conn_failed++;   // dropped before the controller became ready
             h_acl_pending = false;
             if (h != HCI_CON_HANDLE_INVALID && h == h_le_pending) {
-                // v10: a BLE link dropped before the controller was ready. If that happened during the
+                // a BLE link dropped before the controller was ready. If that happened during the
                 // device-info read, BTstack's single Device Information client keeps this handle and refuses
                 // every later query (0x0C), and the next link usually gets the same handle -> the controller
                 // never gets ready again. Reset that client. Only one BLE controller is set up at a time
@@ -1021,7 +1021,7 @@ bool bt_restarting(void) { return rec != REC_IDLE; }
 
 bool bt_stack_ready(void) { return uni_bt_setup_is_ready() && hci_get_state() == HCI_STATE_WORKING; }
 
-// ---- v12: radio time for Wi-Fi
+// ---- radio time for Wi-Fi
 // The CYW43 has one radio for Wi-Fi and Bluetooth. Bluepad32 looks for new controllers all the time: a BR/EDR
 // periodic inquiry (3.84 s of every 4-5 s) plus a BLE scan with window = interval (100 %). Wi-Fi then gets almost no
 // air time: the page stalls for ~3 s every few seconds, firmware uploads break off ("connection idle"), rejoining
@@ -1045,7 +1045,7 @@ void bt_radio_task(uint32_t t) {
     if (t - ready_since < 1000) return;   // let Bluepad32 finish starting its own search first
     bool playing = false;
     for (int i = 0; i < MAX_PADS; i++) playing |= pads[i].used;
-    int want = bt_pairing_active() ? 1 : playing ? 2 : 0;   // v12.6: 2 = as 0, but with even less searching
+    int want = bt_pairing_active() ? 1 : playing ? 2 : 0;   // 2 = as 0, but with even less searching
     if (want == applied) return;
     int before = applied;
     applied = want;
@@ -1100,7 +1100,7 @@ bool bt_health_task(uint32_t t) {
         if (hci_get_state() == HCI_STATE_OFF) {
             logi("bc250: BT restart: stack off after %lu ms, resetting the radio chip\n", (unsigned long)(t - rec_since));
             cyw43_deinit(&cyw43_state);   // WL_REG_ON low; next use powers it up and reloads the firmware
-            net_radio_was_reset();        // v8: Wi-Fi went down with the chip; rejoin afterwards
+            net_radio_was_reset();        // Wi-Fi went down with the chip; rejoin afterwards
             for (int i = 0; i < MAX_PADS; i++)   // in case a disconnect callback never came
                 if (pads[i].used || bs[i].dev) p_on_device_disconnected_slot(i);
             uni_bt_setup();               // Bluepad32 setup again (supports repeated calls) -> HCI power on
@@ -1139,8 +1139,8 @@ bool bt_health_task(uint32_t t) {
     }
     h_not_ready_since = 0;
     if (!h_last_ok) h_last_ok = t;
-    kb_task(t);   // v6: put back pairing keys Bluepad32 deleted
-    lel_task(t);   // v12.1.2
+    kb_task(t);   // put back pairing keys Bluepad32 deleted
+    lel_task(t);
 
     // ---- ping answers
     if (h_waiting) {
@@ -1191,7 +1191,7 @@ bool bt_health_task(uint32_t t) {
         h_acl_pending = false;
         return health_fail("controller linked up but never became ready");
     }
-    // ---- v10: BLE controller keeps dropping before it is ready (no time window: reconnects can be minutes apart)
+    // ---- BLE controller keeps dropping before it is ready (no time window: reconnects can be minutes apart)
     if (h_le_fails >= BT_LE_FAILS_MAX) {
         h_le_fails = 0;
         return health_fail("BLE controller keeps dropping before it is ready");
@@ -1231,7 +1231,7 @@ void bt_health_status(uint32_t t, char* buf, int len) {
              h_last_ok ? (unsigned long)((t - h_last_ok) / 1000) : 0ul, (unsigned long)h_conn_events,
              (unsigned long)h_conn_failed, (unsigned long)rec_ok_total, (unsigned long)rec_total,
              (unsigned long)kb_restores, bt_gave_up ? " GAVE-UP" : "", n);
-    for (int i = 0; i < MAX_PADS; i++) {   // v12.1.2
+    for (int i = 0; i < MAX_PADS; i++) {
         int k = (int)strlen(buf);
         if (lel[i].h != HCI_CON_HANDLE_INVALID && lel[i].rssi && k < len - 1)
             k += snprintf(buf + k, (size_t)(len - k), " signal=%ddBm(weakest %d) every=%u.%02ums", lel[i].rssi, lel[i].rssi_min,

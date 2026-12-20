@@ -49,15 +49,15 @@
 const NAMES = { OFF: 'Off', STARTING: 'Starting…', RUNNING: 'On', STOPPING: 'Shutting down…' };
 let pairSeq = null;     // pairing-window result we're waiting for (after our own Pair button)
 let counting = false;   // the countdown is on screen
-// v12: after Power on / Shut down / Force off, the power button stays disabled until the Pico reports the new state
+// after Power on / Shut down / Force off, the power button stays disabled until the Pico reports the new state
 // (or 8 s pass), so a status answer that was already on its way can't make it clickable again.
 let pending = null;     // { want: [states], text, btn, until }
-// v12.5: "Starting…" lasts until the console is really up (network and SSH, s.ready). The Wi-Fi can drop for a moment
+// "Starting…" lasts until the console is really up (network and SSH, s.ready). The Wi-Fi can drop for a moment
 // while it starts, so one missed answer doesn't end it.
 let startUntil = 0;
-// v12.5: one round power button. off = tap to power on, on = tap to shut down, starting / stopping = ring turns,
+// one round power button. off = tap to power on, on = tap to shut down, starting / stopping = ring turns,
 // none = nothing to do now (not reachable).
-// v12.5: hold it HOLD_MS while the console has power = force off, as with the case button. Let go before = nothing.
+// hold it HOLD_MS while the console has power = force off, as with the case button. Let go before = nothing.
 const HOLD_MS = 5000;
 const PW = { off: 'Tap to power on', on: 'Tap to shut down · hold 5 s to force off', starting: 'Hold 5 s to force off', stopping: 'Hold 5 s to force off' };
 let pwMode = 'none', holdTold = false, holdAt = 0, holdTimer = null, noTap = false;
@@ -81,7 +81,7 @@ function holdTick() {
   const t = Date.now() - holdAt;
   if (t >= 600) {
     noTap = true;   // a hold, not a tap: letting go doesn't shut down
-    if (!holdTold) {   // v12.6: the Pico gets its Wi-Fi ready meanwhile, so the page goes on after the power is cut
+    if (!holdTold) {   // the Pico gets its Wi-Fi ready meanwhile, so the page goes on after the power is cut
       holdTold = true;
       fetch(base + '/api/prepare', { method: 'POST', headers: { 'X-PIN': pin() } }).catch(() => {});
     }
@@ -111,8 +111,8 @@ function lockPower(text, want, btn) {
   $('state').textContent = text;
 }
 
-let asking = false;     // v12.5.2: one status request at a time
-let lastOk = Date.now();   // v12.6: last answer. The page moves between the Pico and SteamOS, that can take some seconds.
+let asking = false;     // one status request at a time
+let lastOk = Date.now();   // last answer. The page moves between the Pico and SteamOS, that can take some seconds.
 async function update() {
   if (asking) return;
   asking = true;
@@ -136,17 +136,17 @@ async function update() {
   const booting = !pending && (s.state === 'STARTING' || (s.state === 'RUNNING' && s.ready === false));
   startUntil = booting || (pending && pending.btn === 'on') ? Date.now() + 15000 : 0;
   $('state').textContent = pending ? pending.text : booting ? NAMES.STARTING : (NAMES[s.state] || s.state);
-  // v12.3: how long it has been on (the controllers have their own list below)
+  // how long it has been on (the controllers have their own list below)
   let sum = '';
   if (!pending && s.state === 'OFF') sum = 'Or press PS / Xbox on a controller';
   if (booting) sum = 'The system is starting' + (s.on_s ? ' · ' + s.on_s + ' s' : '');
   else if (!pending && s.state === 'RUNNING') {
     sum = s.on_s < 60 ? 'Just switched on' : 'Running for ' + duration(s.on_s);
-    const ao = s.auto_off || {};   // v11: turn off when not used
+    const ao = s.auto_off || {};   // turn off when not used
     if (ao.in >= 0) sum += ao.in <= 60 ? ' · off in ' + ao.in + ' s (not used)'
                                         : ' · off in ' + Math.ceil(ao.in / 60) + ' min if unused';
   }
-  if (!pending && s.frozen) {   // v12.6: SteamOS went silent
+  if (!pending && s.frozen) {   // SteamOS went silent
     $('state').textContent = 'Not responding';
     sum = 'The console may be frozen';
   }
@@ -188,7 +188,7 @@ async function update() {
   }
 }
 
-// v12.3: order of the controller list, kept in this browser. Equal ones: connected first, then by name.
+// order of the controller list, kept in this browser. Equal ones: connected first, then by name.
 try { $('sort').value = localStorage.getItem('sort') || 'conn'; } catch (e) {}
 if (!$('sort').value) $('sort').value = 'conn';
 function sorted(list) {
@@ -202,7 +202,7 @@ function sortChanged() {
   update();
 }
 
-// v12.3: battery icon, filled to the level; red at 20 % or less, faded = level from last time, bolt = charging / cable
+// battery icon, filled to the level; red at 20 % or less, faded = level from last time, bolt = charging / cable
 const LEVEL = { full: 100, medium: 70, low: 40, critical: 10 };
 const isOld = x => !x.conn || (!x.usb && !x.lvl && x.bat < 0);
 const batLevel = x => isOld(x) ? (LEVEL[x.last_lvl] || x.last) : x.usb ? 100 : (LEVEL[x.lvl] || x.bat);   // %, -1 = unknown
@@ -216,10 +216,10 @@ function batIcon(x) {
     (!old && (x.chg || x.usb) ? '<path class="b" d="M13.5 1.8 8.6 7.9h3.2l-.8 4.3 4.9-6.1h-3.2z"/>' : '') + '</svg>';
 }
 
-function batText(x) {   // v11: Xbox reports a level (full / medium / low / critical), not an exact %
+function batText(x) {   // Xbox reports a level (full / medium / low / critical), not an exact %
   let t = x.usb ? ' · USB powered' : x.lvl ? ' · battery ' + x.lvl : x.bat >= 0 ? ' · ' + x.bat + ' %' : '';
   if (x.chg) t += ' · charging';
-  // v12.3: not connected, or nothing reported yet since it connected: the level from last time
+  // not connected, or nothing reported yet since it connected: the level from last time
   if (!t && x.last >= 0) t = ' · last: ' + (x.last_lvl || x.last + ' %');
   return t;
 }
@@ -230,7 +230,7 @@ async function act(a) {
   if (LOCK[a]) lockPower(...LOCK[a]);   // at once, before the Pico answers
   let r = null;
   try { r = await post('/api/' + a); }
-  catch (e) { if (a === 'off') { update(); return; } }   // v12.6: the power is cut before SteamOS can answer: that's fine
+  catch (e) { if (a === 'off') { update(); return; } }   // the power is cut before SteamOS can answer: that's fine
   if (!r || !r.ok) pending = null;
   $('msg').textContent = r && r.ok ? '' : 'Failed' + (r ? ' (' + r.status + ')' : '');
   update();
@@ -253,8 +253,8 @@ for (const ev of ['pointerup', 'pointerleave', 'pointercancel', 'blur']) $('pw')
 $('pw').addEventListener('contextmenu', e => e.preventDefault());   // phones: no menu on a long press
 $('pw').addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat) holdStart(); });
 $('pw').addEventListener('keyup', e => { if (e.key === ' ') holdEnd(); });
-// v11: one-line health summary (details on Settings -> Status). v12.5: small, under the title; a problem is a red card.
-// v12.6: always says how the Pico's Wi-Fi is doing. With the console on it is off, then: did it work the last time?
+// one-line health summary (details on Settings -> Status). small, under the title; a problem is a red card.
+// always says how the Pico's Wi-Fi is doing. With the console on it is off, then: did it work the last time?
 let wf = null;          // s.wifi of the last status
 function wifiText() {   // [text, problem]
   if (!wf || wf.mode === 3) return [wf ? 'Wi-Fi off' : '', ''];

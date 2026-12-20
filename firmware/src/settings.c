@@ -12,12 +12,12 @@
 
 #define SETTINGS_TAG   0x4243534Eu   // 'B' 'C' 'S' 'N'
 #define SETTINGS_MAGIC 0xBC250008u
-#define SETTINGS2_TAG   0x42435332u  // 'B' 'C' 'S' '2' - v12 part (from magic2 on)
+#define SETTINGS2_TAG   0x42435332u  // 'B' 'C' 'S' '2' - second part (from magic2 on)
 #define SETTINGS2_MAGIC 0xBC25000Cu
 
 settings_t settings;
-// The first part (tag SETTINGS_TAG) must keep the v8-v11 size, or saved settings would no longer load.
-// v11 added auto_off_min into the old padding; v12 settings go into the second part (tag SETTINGS2_TAG).
+// The first part (tag SETTINGS_TAG) must keep its size, or saved settings would no longer load.
+// auto_off_min sits in its old padding; newer settings go into the second part (tag SETTINGS2_TAG).
 #define PART1_SIZE offsetof(settings_t, magic2)
 #define PART2_SIZE (sizeof(settings_t) - PART1_SIZE)
 _Static_assert(offsetof(settings_t, magic2) == 284, "settings part 1 changed - saved settings would no longer load");
@@ -39,7 +39,7 @@ void settings_load(void) {
         settings_t s;
         memset(&s, 0, sizeof(s));
         if (impl->get_tag(ctx, SETTINGS_TAG, (uint8_t*)&s, PART1_SIZE) == (int)PART1_SIZE && s.magic == SETTINGS_MAGIC) {
-            // v12 part: only if it is there (first start after v8-v11: defaults below)
+            // second part: only if it is there (else the defaults below)
             if (impl->get_tag(ctx, SETTINGS2_TAG, (uint8_t*)&s + PART1_SIZE, PART2_SIZE) != (int)PART2_SIZE ||
                 s.magic2 != SETTINGS2_MAGIC)
                 memset((uint8_t*)&s + PART1_SIZE, 0, PART2_SIZE);
@@ -53,13 +53,13 @@ void settings_load(void) {
             settings.pin[sizeof(settings.pin) - 1] = 0;
         }
     }
-    // v11: default "only while the console is off" (was "only when turned on"); a mode saved earlier is kept
+    // default "only while the console is off" (was "only when turned on"); a mode saved earlier is kept
     if (settings.magic != SETTINGS_MAGIC) settings.wifi_mode = WIFI_MODE_WHILE_OFF;   // nothing saved yet
     if (settings.wifi_mode > WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_WHILE_OFF;
-    // v12.6: only "automatic" and "never" are left. "Always" was for Home Assistant, "when turned on" isn't needed any more.
+    // only "automatic" and "never" are left. "Always" was for Home Assistant, "when turned on" isn't needed any more.
     if (!FEATURE_HOME_ASSISTANT && settings.wifi_mode != WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_WHILE_OFF;
     if (settings.auto_off_min > AUTO_OFF_MAX_MIN) settings.auto_off_min = 0;
-    // v12: one firmware with Home Assistant built in, off by default. Coming from v8-v11 (no v12 part yet), a saved
+    // one firmware with Home Assistant built in, off by default. Without a second part yet, a saved
     // broker means Home Assistant was in use (bc250_power_ha.uf2): keep it on.
     if (settings.magic2 != SETTINGS2_MAGIC) settings.ha_on = settings.mqtt_host[0] ? 1 : 0;
     if (settings.ha_on > 1) settings.ha_on = 0;
@@ -92,7 +92,7 @@ void settings_save(void) {
     settings.magic = SETTINGS_MAGIC;
     settings.magic2 = SETTINGS2_MAGIC;
     impl->store_tag(ctx, SETTINGS_TAG, (const uint8_t*)&settings, PART1_SIZE);
-    impl->store_tag(ctx, SETTINGS2_TAG, (const uint8_t*)&settings + PART1_SIZE, PART2_SIZE);   // v12
+    impl->store_tag(ctx, SETTINGS2_TAG, (const uint8_t*)&settings + PART1_SIZE, PART2_SIZE);
 }
 
 // Copy src (up to stop char or end) into dst of size n; returns pointer after the stop char (or NULL)
@@ -120,7 +120,7 @@ bool settings_command(const char* line) {
         } else if (strcmp(a, "on") == 0) {
             net_wifi_request();
         } else if (!FEATURE_HOME_ASSISTANT && (strcmp(a, "always") == 0 || strcmp(a, "request") == 0)) {
-            printf("bc250: wifi: that mode is gone since v12.6 - use wifi auto or wifi off\n");
+            printf("bc250: wifi: that mode is gone - use wifi auto or wifi off\n");
         } else if (strcmp(a, "auto") == 0 || strcmp(a, "always") == 0 || strcmp(a, "whileoff") == 0 ||
                    strcmp(a, "request") == 0 || strcmp(a, "off") == 0) {
             settings.wifi_mode = strcmp(a, "always") == 0 ? WIFI_MODE_ALWAYS : a[0] == 'r' ? WIFI_MODE_ON_REQUEST
@@ -151,7 +151,7 @@ bool settings_command(const char* line) {
         while (*a == ' ') a++;
         if (!*a) {
             printf("bc250: usage: mqtt HOST[:PORT] [USER|PASSWORD]   or   mqtt on   or   mqtt off\n");
-        } else if (strcmp(a, "off") == 0) {   // v12: keeps the broker settings
+        } else if (strcmp(a, "off") == 0) {   // keeps the broker settings
             settings.ha_on = 0;
             settings_save();
             printf("bc250: home assistant: off (broker settings kept: mqtt on)\n");
@@ -180,7 +180,7 @@ bool settings_command(const char* line) {
                 const char* pw = take(settings.mqtt_user, sizeof(settings.mqtt_user), rest, '|');
                 if (pw) take(settings.mqtt_pass, sizeof(settings.mqtt_pass), pw, 0);
             }
-            settings.ha_on = 1;   // v12: setting a broker turns Home Assistant on
+            settings.ha_on = 1;   // setting a broker turns Home Assistant on
             settings_save();
             printf("bc250: home assistant: on, broker %s:%u%s\n", settings.mqtt_host, settings.mqtt_port,
                    settings.mqtt_user[0] ? " (with login)" : "");
@@ -203,7 +203,7 @@ bool settings_command(const char* line) {
         }
         return true;
     }
-    if (starts(line, "autooff")) {   // v11
+    if (starts(line, "autooff")) {
         const char* a = line + 7;
         while (*a == ' ') a++;
         int m = strcmp(a, "off") == 0 ? 0 : atoi(a);
@@ -218,10 +218,10 @@ bool settings_command(const char* line) {
         }
         return true;
     }
-    if (starts(line, "sound")) {   // v12
+    if (starts(line, "sound")) {
         const char* a = line + 5;
         while (*a == ' ') a++;
-        int v = strcmp(a, "loud") == 0 || strcmp(a, "normal") == 0 ? SOUND_LOUD   // "normal" = its name up to v12.3
+        int v = strcmp(a, "loud") == 0 || strcmp(a, "normal") == 0 ? SOUND_LOUD   // "normal" = its old name
                 : strcmp(a, "medium") == 0 ? SOUND_MEDIUM : strcmp(a, "quiet") == 0 ? SOUND_QUIET
                 : strcmp(a, "off") == 0 ? SOUND_OFF : -1;
         if (v < 0) {
@@ -235,7 +235,7 @@ bool settings_command(const char* line) {
         }
         return true;
     }
-    if (starts(line, "buzzer")) {   // v12
+    if (starts(line, "buzzer")) {
         const char* a = line + 6;
         while (*a == ' ') a++;
         if (!*a || strcmp(a, "check") == 0) {
@@ -250,7 +250,7 @@ bool settings_command(const char* line) {
         buzzer_print_status();
         return true;
     }
-    if (strcmp(line, "beep") == 0) {   // v12: test sound
+    if (strcmp(line, "beep") == 0) {   // test sound
         if (!buzzer_usable()) buzzer_print_status();
         else if (settings.sound == SOUND_OFF) printf("bc250: sounds are off - sound loud / sound medium / sound quiet\n");
         buzzer_play(SND_TEST);

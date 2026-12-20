@@ -33,7 +33,14 @@ if [ ! -f "$here/decky/main.py" ]; then
         rm -rf "$HOME_DIR.new"; mkdir -p "$HOME_DIR.new"
         curl -fsSL "$REPO/archive/refs/$1.tar.gz" | tar xz -C "$HOME_DIR.new" --strip-components=1 && [ -f "$HOME_DIR.new/steamos/setup.sh" ]
     }
-    { [[ "$tag" == v* ]] && get "tags/$tag"; } || get heads/master || stop "The download broke off. Start again."
+    if [[ "$tag" == v* ]] && get "tags/$tag"; then
+        # the Pico's firmware is built by GitHub and comes with the release
+        mkdir -p "$HOME_DIR.new/firmware/release"
+        curl -fsSL -o "$HOME_DIR.new/firmware/release/bc250_power_$tag.uf2" "$REPO/releases/download/$tag/bc250_power_$tag.uf2" ||
+            echo "(The Pico's firmware didn't download: the Update button brings it later.)"
+    else
+        get heads/master || stop "The download broke off. Start again."
+    fi
     rm -rf "$HOME_DIR"; mv "$HOME_DIR.new" "$HOME_DIR"
     here="$HOME_DIR/steamos"
 fi

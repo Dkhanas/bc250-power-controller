@@ -15,7 +15,7 @@
 #   3. `bc250` command (log, status, pair, autooff, wifi ...):  /etc/bc250/bc250, on PATH via ~/.bashrc
 #      (SteamOS) or the link /usr/local/bin/bc250 (other distros: any shell, e.g. CachyOS' fish)
 #   4. SSH keep-awake: while SSH is in use (not just open), or after `bc250 awake 2h`, tells the Pico "busy" every
-#      minute (firmware v11 auto-off):
+#      minute (auto-off):
 #      /etc/bc250/bc250-busy.sh + /etc/systemd/system/bc250-busy.service
 #   5. Monitor: temps, fans, GPU clock (5 s) and memory/disk stalls, swap, GPU clock dips (1 s) -> ~/bc250-logs
 #      (`bc250 temps`, `bc250 report`, `bc250 stutters`):
@@ -31,13 +31,13 @@
 #      /etc/systemd/user/bc250-tv-wake.service
 #   7. Decky plugin "BC-250" (only if Decky Loader is installed): the Pico's settings in Game Mode's "..." menu:
 #      ~/homebrew/plugins/bc250
-#   8. Phone page while the console is on (firmware v12.6): SteamOS serves it and talks to the Pico over USB, the Pico's
+#   8. Phone page while the console is on: SteamOS serves it and talks to the Pico over USB, the Pico's
 #      Wi-Fi stays off. Also the link between the Pico and the Decky panel / the bc250 command:
 #      /etc/bc250/bc250-page.py + /etc/systemd/system/bc250-page.service
 #      "Use this console's Wi-Fi" for the Pico (reads the password of the Wi-Fi in use; root, started on demand):
 #      /etc/bc250/bc250-wifi-read.py + /etc/systemd/system/bc250-wifi.socket, bc250-wifi@.service
 #      A Pico without a saved network gets the console's Wi-Fi from this service, whenever it is plugged in.
-#   9. Updates: the Pico's firmware (firmware/release) goes to /etc/bc250/firmware.uf2; the service of part 8 sends it to a Pico
+#   9. Updates: the Pico's firmware (firmware/release: built by GitHub, put there by the updater / setup) goes to /etc/bc250/firmware.uf2; the service of part 8 sends it to a Pico
 #      that has an older one. The Update button in the Decky panel / `bc250 update` install the newest GitHub release:
 #      /etc/bc250/bc250-update.sh + /etc/systemd/system/bc250-update.socket, bc250-update@.service
 set -e
@@ -131,7 +131,7 @@ do_check() {
         case "$pico" in
             *'"hosts"'*)
                 ok "the Pico answers, phone page at http://bc250.local"
-                have="$(sed -n 's/.*"version":"\(v[0-9.]*\)","fw".*/\1/p' <<< "$pico")"
+                have="$(sed -n 's/.*"version":"\(v[0-9.]*\(-dev\)\{0,1\}\)","fw".*/\1/p' <<< "$pico")"
                 want="$(cat "$D/version" 2>/dev/null || true)"
                 if [ -n "$have" ] && [ -n "$want" ] && [ "$(printf '%s\n' "$have" "$want" | sort -V | tail -n1)" != "$have" ]; then
                     todo "The Pico gets its new firmware now (about a minute). Controllers stop for about 20 seconds then."
@@ -171,7 +171,7 @@ do_check() {
     if [ ! -d "$DECKY_PLUGINS" ]; then
         info "Decky Loader not installed, so no BC-250 panel in Game Mode (optional)"
     elif [ -f "$DECKY_PLUGINS/bc250/dist/index.js" ]; then
-        ok "Decky plugin installed (Game Mode: ... button > plug icon > BC-250; needs firmware v12.2+)"
+        ok "Decky plugin installed (Game Mode: ... button > plug icon > BC-250; needs firmware v1.0.0+)"
     else
         bad "Decky plugin missing (re-run the installer)"
     fi
@@ -192,7 +192,7 @@ do_remove() {
     rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
     firewall_close
     rm -f "$PAGE_UNIT" "$WIFI_SOCKET_UNIT" "$WIFI_READ_UNIT" "$D/bc250-page.py" "$D/bc250-wifi-read.py"
-    rm -f "$UPDATE_SOCKET_UNIT" "$UPDATE_UNIT" "$D/bc250-update.sh" "$D/firmware.uf2" "$D/version"
+    rm -f "$UPDATE_SOCKET_UNIT" "$UPDATE_UNIT" "$D/bc250-update.sh" "$D/firmware.uf2" "$D/version" "$D/source"
     rm -rf /var/lib/bc250-page
     rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" \
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
@@ -233,6 +233,9 @@ install_updates() {
         basename "$fw" .uf2 | sed 's/^bc250_power_//' > "$D/version"
         chmod 644 "$D/version"
     fi
+    # which code this is (the Decky panel compares it with the dev branch): from the updater, else the git clone it runs from
+    echo "${BC250_SOURCE:-$(git -c safe.directory='*' -C "$HERE/.." rev-parse HEAD 2>/dev/null || true)}" > "$D/source"
+    chmod 644 "$D/source"
     cat > "$UPDATE_SOCKET_UNIT" <<EOF
 [Unit]
 Description=BC-250: start an update (only for $USER_NAME)
@@ -454,7 +457,7 @@ PYEOF
     # 2. log port: /dev/bc250, usable by the user without sudo
     cat > "$UDEV_RULE" <<EOF
 # BC-250 power controller (Pico) log port. Installed by steamos/install.sh.
-# Matched by the port's own name, not the USB IDs: with a controller connected (firmware v12.1+) the Pico has that
+# Matched by the port's own name, not the USB IDs: with a controller connected the Pico has that
 # controller's IDs. ModemManager must not send modem commands to it.
 SUBSYSTEM=="tty", ATTRS{interface}=="BC-250 Power Controller log", SYMLINK+="bc250", OWNER="$USER_NAME", MODE="0660", ENV{ID_MM_PORT_IGNORE}="1", RUN+="/usr/bin/python3 $D/bc250-page.py --port-nowait \$devnode"
 EOF
@@ -469,7 +472,7 @@ usage() {
 bc250 log              show the Pico's log, then new lines live (Ctrl+C to stop)
 bc250 status           one status line
 bc250 pair             open the 60 s pairing window
-bc250 autooff MIN|off  turn off after MIN minutes without use (firmware v11+)
+bc250 autooff MIN|off  turn off after MIN minutes without use
 bc250 awake 2h|30m|on  don't turn off for that long, e.g. for a long job (on = until it's shut down)
 bc250 awake off        back to normal
 bc250 awake            show it, and whether SSH is in use
@@ -568,7 +571,7 @@ EOF
     # 4. SSH keep-awake
     cat > "$D/bc250-busy.sh" <<'EOF'
 #!/bin/bash
-# Tells the Pico every minute that the console is in use (firmware v11 auto-off) while one of these is true:
+# Tells the Pico every minute that the console is in use (auto-off) while one of these is true:
 #   - something came in over an SSH connection in the last SSH_IDLE_MIN minutes (typing, a file copy ...).
 #     A connection that is only open doesn't count, so a forgotten terminal can't keep the console on.
 #   - `bc250 awake 2h` is running (for a long job you leave alone)
@@ -606,7 +609,7 @@ if [ "${1:-}" = status ]; then   # for `bc250 awake`
     else echo "SSH: connected, but not used for $idle min - doesn't keep the console on"; fi
     exit 0
 fi
-# After a start: tell the Pico when the console is ready (its page shows "Starting..." until then, firmware v12.5): SSH works
+# After a start: tell the Pico when the console is ready (its page shows "Starting..." until then): SSH works
 # (only if the SSH server is switched on; many distros have it off) and Steam's startup animation begins on the TV, or the desktop is there. Neither within
 # ANIM_WAIT s after that (a Steam update): ready anyway. The Pico's Wi-Fi goes off 15 s after it, so don't send it early. Sent a few times, because the USB port goes away for a moment when a controller connects. In the
 # background: `busy` goes on.

@@ -39,7 +39,7 @@ static void put(char c) {
 
 static void keep_line(const char* stamp, const char* text);
 static void keep_load(void);
-static char cur_line[160];   // v11: the line being printed (without its time stamp), for the kept lines
+static char cur_line[160];   // the line being printed (without its time stamp), for the kept lines
 static uint16_t cur_len;
 static char cur_stamp[24];
 
@@ -83,11 +83,11 @@ void log_init(bool keep_old) {
         log_out_chars("\n", 1);
     }
     ring.boots++;
-    keep_load();   // v11: important lines from before (flash)
+    keep_load();   // important lines from before (flash)
     stdio_set_driver_enabled(&log_driver, true);
 }
 
-// v12.6: Bluepad32 prints lines for every Bluetooth device in the neighbourhood (phones, TVs ...). They pushed everything
+// Bluepad32 prints lines for every Bluetooth device in the neighbourhood (phones, TVs ...). They pushed everything
 // useful out of the log. Replaces Bluepad32's own (weak) function.
 void uni_logv(const char* fmt, va_list args) {
     if (strncmp(fmt, "Advertising Data Type", 21) == 0 || strncmp(fmt, "class of device", 15) == 0) return;
@@ -96,7 +96,7 @@ void uni_logv(const char* fmt, va_list args) {
 
 void log_set_status_fn(void (*fn)(void)) { status_fn = fn; }
 
-// ------------------------------------------------------------------ v11: kept lines (flash)
+// ------------------------------------------------------------------ kept lines (flash)
 // One 4 KB flash sector after firmware slot B, outside both slots and outside the Bluetooth / settings storage.
 // Firmware updates (page or USB) don't touch it. Only important lines go there, and writes are rate-limited:
 // a burst of lines is written 3 s after its last line, at most once a minute (once an hour after 20 writes since
@@ -136,9 +136,9 @@ static bool notable(const char* t, bool* soft) {
 }
 
 static void keep_load(void) {
-    // v12 fix: read the real flash address. XIP_BASE is translated to the start of the running firmware slot (A/B),
+    // read the real flash address. XIP_BASE is translated to the start of the running firmware slot (A/B),
     // so XIP_BASE + KEEP_OFFSET pointed past the slot: a bus fault at start-up, i.e. a firmware that never starts
-    // (seen: page update v11 -> v12 went back to v11). BTstack's own flash store reads the same way.
+    //. BTstack's own flash store reads the same way.
     const keep_t* f = (const keep_t*)(XIP_NOCACHE_NOALLOC_NOTRANSLATE_BASE + KEEP_OFFSET);
     if (f->magic == KEEP_MAGIC && f->len <= sizeof(keep.text)) {
         memcpy(&keep, f, sizeof(keep));
@@ -288,11 +288,11 @@ uint32_t log_snapshot(char* out, uint32_t max) {
 
 // ------------------------------------------------------------------ USB serial port
 static bool was_connected;
-// v12.2: a line for whoever has the port open that doesn't belong in the log: the greeting, or the answer to a program.
+// a line for whoever has the port open that doesn't belong in the log: the greeting, or the answer to a program.
 // Programs (SteamOS page service) send "@ID http ..." and get "#ID ...", see net_usb_http().
 static char reply[3200];
 static uint32_t rep_len, rep_pos;
-static const uint8_t* ext;   // v12.6: body sent right after the reply (page file, log), not copied
+static const uint8_t* ext;   // body sent right after the reply (page file, log), not copied
 static uint32_t ext_left;
 static void reply_drop(void) {
     rep_len = rep_pos = 0;
@@ -313,7 +313,7 @@ void log_task(void) {
     bool conn = tud_cdc_connected();
     if (conn && !was_connected) {
         pos = ring.total > LOG_SIZE ? ring.total - LOG_SIZE : 0;   // send the whole ring first
-        // v12.2: not into the log any more (it filled up with these lines)
+        // not into the log any more (it filled up with these lines)
         rep_len = (uint32_t)snprintf(reply, sizeof(reply), "# bc250: log port opened (firmware %s, %lu starts since power-on) - h = help\n",
                                      BC250_FW_VERSION, (unsigned long)ring.boots);
         rep_pos = 0;
@@ -322,12 +322,12 @@ void log_task(void) {
     was_connected = conn;
 
     // commands: one per line ("s", "p", ... or "wifi ...", "mqtt ...", "pin ...", "net")
-    // v10: read them even when no one holds the port open (DTR low), so a one-shot
+    // read them even when no one holds the port open (DTR low), so a one-shot
     // `echo r | sudo tee /dev/ttyACM0` works without `cat` running; the answers go to the log.
-    static char line[1200];   // v12.6: was 160 (page requests)
+    static char line[1200];   // was 160 (page requests)
     static uint16_t ll;
-    if (!tud_mounted()) ll = 0;   // v12.1: re-plugged (a controller joined / left) - drop a half-received line
-    while (rep_len == 0 && ext_left == 0 && tud_cdc_available()) {   // v12.2: one answer at a time
+    if (!tud_mounted()) ll = 0;   // re-plugged (a controller joined / left) - drop a half-received line
+    while (rep_len == 0 && ext_left == 0 && tud_cdc_available()) {   // one answer at a time
         int c = tud_cdc_read_char();
         if (c < 0) break;
         if (c != '\r' && c != '\n') {
@@ -337,8 +337,8 @@ void log_task(void) {
         if (!ll) continue;
         line[ll] = 0;
         ll = 0;
-        if (line[0] == '[' || line[0] == '#') continue;   // v10: our own log line echoed back by the host's tty - ignore quietly
-        if (line[0] == '@') {   // v12.2: a request from a program (the SteamOS page service)
+        if (line[0] == '[' || line[0] == '#') continue;   // our own log line echoed back by the host's tty - ignore quietly
+        if (line[0] == '@') {   // a request from a program (the SteamOS page service)
             const char* cmd = strchr(line, ' ');
             if (!cmd || cmd - line > 12) continue;
             rep_len = (uint32_t)snprintf(reply, sizeof(reply), "#%.*s ", (int)(cmd - line - 1), line + 1);
@@ -346,21 +346,21 @@ void log_task(void) {
                 rep_len = 0;
                 continue;
             }
-            // v12.6: "@ID http GET /api/status - " -> "#ID 200 LEN TYPE\n" + LEN bytes
+            // "@ID http GET /api/status - " -> "#ID 200 LEN TYPE\n" + LEN bytes
             rep_len += (uint32_t)net_usb_http(cmd + 6, reply + rep_len, (int)(sizeof(reply) - rep_len), &ext, &ext_left);
             rep_pos = 0;
             memset(line, 0, sizeof(line));   // may hold a password
             continue;
         }
-        if (strcmp(line, "busy") == 0) {   // v11: "console in use" (SSH helper on the BC-250) - quiet, every minute
+        if (strcmp(line, "busy") == 0) {   // "console in use" (SSH helper on the BC-250) - quiet, every minute
             app_note_use();
             continue;
         }
-        if (strcmp(line, "ready") == 0) {   // v12.5: "network and SSH are up" (same helper), a few times after each start
+        if (strcmp(line, "ready") == 0) {   // "network and SSH are up" (same helper), a few times after each start
             app_note_ready();
             continue;
         }
-        if (strncmp(line, "page ", 5) == 0) {   // v12.6: SteamOS serves the phone page (every few seconds)
+        if (strncmp(line, "page ", 5) == 0) {   // SteamOS serves the phone page (every few seconds)
             net_page(line + 5);
             continue;
         }
@@ -406,7 +406,7 @@ void log_task(void) {
     // stream new log bytes
     uint32_t total = ring.total;
     if (total - pos > LOG_SIZE) pos = total - LOG_SIZE;   // fell behind: skip what was overwritten
-    while (pos != total && rep_pos == 0 && (rep_len || !ext_left)) {   // v12.2: never in the middle of an answer
+    while (pos != total && rep_pos == 0 && (rep_len || !ext_left)) {   // never in the middle of an answer
         uint32_t room = tud_cdc_write_available();
         if (!room) break;
         uint32_t idx = pos % LOG_SIZE;
@@ -422,7 +422,7 @@ void log_task(void) {
         rep_pos += tud_cdc_write(reply + rep_pos, rep_len - rep_pos);
         if (rep_pos >= rep_len) rep_len = rep_pos = 0;
     }
-    while (ext_left && !rep_len) {   // v12.6: the body, nothing in between
+    while (ext_left && !rep_len) {   // the body, nothing in between
         uint32_t n = tud_cdc_write_available();
         if (!n) break;
         n = tud_cdc_write(ext, n < ext_left ? n : ext_left);

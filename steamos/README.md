@@ -19,10 +19,16 @@ curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/mast
 The last line says if everything works, or what to do.
 
 ## Updates
-**Update** in the Decky panel, or `bc250 update`: installs the newest GitHub release (`bc250-update.sh`, runs as root, only your user can
-start it). The Pico's firmware (`firmware/release/`) goes over USB into its free slot and starts when the console goes off; if it
-doesn't run, the Pico goes back by itself. `install.sh` from a clone (`git pull`) does the same. Going back to the previous firmware on
-the phone page stays: the same version isn't sent again.
+**Update** in the Decky panel, or `bc250 update`: installs the newest GitHub release with the firmware GitHub built for it
+(`bc250-update.sh`, runs as root, only your user can start it). The console part right away; the Pico's firmware goes over USB into its
+free slot and the Pico restarts into it, the console stays on (controllers stop for about 20 s). If the new firmware doesn't run, the Pico
+goes back by itself. Going back to the previous firmware on the phone page stays: the same version isn't sent again.
+
+**Testing:** Decky panel → *Updates* → *Testing (dev branch)*. Then the Update button follows the newest test build of the `dev` branch
+(`v1.0.1-dev` ...), which GitHub makes from every push there. Every new test build goes to the Pico once. Back to *Stable*: the next
+release replaces it.
+
+`install.sh` from a clone (`git pull`) installs the console part only; the Pico's firmware isn't in git any more.
 
 ## What it installs
 Everything goes into `/etc` (plus one line in `~/.bashrc` on SteamOS, or the link `/usr/local/bin/bc250` elsewhere), which
@@ -34,7 +40,7 @@ touch it. So it's a one-time step; run the same command again to update it.
 | **Case button = full shutdown** | Sleep is masked (it froze the BC-250), logind's power key = power off, and because KDE, GNOME and Steam hold the power key, a small listener catches the Pico's key directly. So a short press of the case button (or the firmware's auto-off) really shuts down, in Desktop and Game Mode, and the Pico then switches the PSU off. | `/etc/systemd/logind.conf.d/zz-bc250.conf`, `/etc/bc250/powerkey.py`, `/etc/systemd/system/bc250-powerkey.service`, sleep targets masked |
 | **Log port without sudo** | The Pico's log port is always `/dev/bc250` and your user can use it directly. | `/etc/udev/rules.d/70-bc250.rules` |
 | **`bc250` command** | Shortcuts for the log port, see below. | `/etc/bc250/bc250` (on PATH via `~/.bashrc` on SteamOS, `/usr/local/bin/bc250` elsewhere) |
-| **SSH keep-awake** | While you use SSH, tells the Pico "busy" every minute, so *Turn off when not used* (firmware v11) doesn't shut the console down under you. A connection that is only open stops counting 15 minutes after the last thing you typed or copied (an SSH client set to send keep-alives always counts). For a long job you leave alone: `bc250 awake 2h`. | `/etc/bc250/bc250-busy.sh`, `/etc/systemd/system/bc250-busy.service` |
+| **SSH keep-awake** | While you use SSH, tells the Pico "busy" every minute, so *Turn off when not used* doesn't shut the console down under you. A connection that is only open stops counting 15 minutes after the last thing you typed or copied (an SSH client set to send keep-alives always counts). For a long job you leave alone: `bc250 awake 2h`. | `/etc/bc250/bc250-busy.sh`, `/etc/systemd/system/bc250-busy.service` |
 | **Monitor** | Logs temperatures, fans, GPU clock and power every 5 s, and memory/disk stalls, swap and GPU clock every second, so stutters and fan noise can be traced afterwards (`bc250 report`, `bc250 stutters`). | `/etc/bc250/bc250-monitor.py`, `/etc/systemd/system/bc250-monitor.service`, logs in `~/bc250-logs` |
 | **Decky plugin** | The Pico's settings in Game Mode, see below. Only if Decky Loader is installed. | `~/homebrew/plugins/bc250` |
 | **Faster startup** (SteamOS only) | Saves about 3 s. Skips `systemd-udev-settle` (the toolkit's CU service pulls it in and it held up the boot for ~6 s) and lets the GPU governor wait for the GPU instead of crashing and retrying after 5 s. | `systemd-udev-settle` masked, `/etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf` |
@@ -98,7 +104,7 @@ Nothing listed but it still hitched = most likely shader compilation. Logs: `~/b
 (5 s, 30 days) and `perf-*.csv` (1 s, 7 days, ~5 MB a day).
 
 ## Phone page while the console is on
-Firmware v12.6 or newer. The `bc250-page` service shows `http://bc250.local` while the console is on and passes everything on to the
+Firmware v1.0.0 or newer. The `bc250-page` service shows `http://bc250.local` while the console is on and passes everything on to the
 Pico over USB, so the Pico's Wi-Fi can stay off. At shutdown it waits until the Pico is on your Wi-Fi (at most 10 s), then the
 Pico goes on with the page. The PIN applies here too. Port 80 must be free.
 - It is the only program that reads `/dev/bc250`; the Decky panel and the `bc250` command ask it (`/run/bc250-page/sock`, only for
@@ -109,7 +115,7 @@ Pico goes on with the page. The PIN applies here too. Port 80 must be free.
 - Look inside: `journalctl -u bc250-page`.
 
 ## Decky plugin
-Game Mode: **...** button, plug icon, **BC-250**. Needs [Decky Loader](https://decky.xyz) and firmware v12.6 or newer.
+Game Mode: **...** button, plug icon, **BC-250**. Needs [Decky Loader](https://decky.xyz) and firmware v1.0.0 or newer.
 Shows the controllers (battery, Xbox signal), temperatures and every fan (a third one appears once it is connected), pairs a new controller, and changes "Turn off when not
 used", sounds and the Pico's Wi-Fi. It asks the `bc250-page` service, which talks to the Pico over USB.
 
@@ -142,7 +148,7 @@ froze the board. It only removes its own files.
 - SSH use is read from the connections to port 22 (`ss`: time since the last incoming data), checked every 60 s. The limit is
   `SSH_IDLE_MIN` (15) in `bc250-busy.sh`.
 - After each start the same helper sends `ready` over USB once SSH works and Steam's startup animation begins on the TV (seen in
-  Steam's `webhelper.txt` log; in Desktop Mode, when the desktop is there; else 90 s after SSH). The Pico's page shows "Starting…" until then (firmware v12.5).
+  Steam's `webhelper.txt` log; in Desktop Mode, when the desktop is there; else 90 s after SSH). The Pico's page shows "Starting…" until then.
 
 ## Why the Pico can't do this itself
 Over USB the Pico is only a controller, a power key and a log port; it can't run anything on the BC-250.

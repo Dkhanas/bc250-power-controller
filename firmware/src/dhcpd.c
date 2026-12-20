@@ -1,4 +1,4 @@
-// Minimal DHCP server for the setup hotspot (v8). Enough for a phone or laptop to join "BC250-setup":
+// Minimal DHCP server for the setup hotspot. Enough for a phone or laptop to join "BC250-setup":
 // DISCOVER -> OFFER, REQUEST -> ACK, up to 8 clients, addresses 192.168.4.16-23, router 192.168.4.1.
 #include "dhcpd.h"
 

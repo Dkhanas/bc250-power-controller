@@ -1,4 +1,4 @@
-// lwIP settings for the BC-250 power controller (v8: Wi-Fi web page + MQTT + mDNS)
+// lwIP settings for the BC-250 power controller (Wi-Fi web page + MQTT + mDNS)
 #ifndef _LWIPOPTS_H
 #define _LWIPOPTS_H
 

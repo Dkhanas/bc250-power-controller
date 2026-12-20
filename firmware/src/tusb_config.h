@@ -10,8 +10,8 @@
 // Standard class: one HID interface (System Control -> Power key)
 #define CFG_TUD_HID             MAX_PADS   // power key, or one HID per native controller
 #define CFG_TUD_HID_EP_BUFSIZE  64
-#define CFG_TUD_CDC             1          // v5: log port; v12.1: in every identity
-#define CFG_TUD_CDC_RX_BUFSIZE  512   // v12.6: was 64 (firmware over USB)
+#define CFG_TUD_CDC             1          // log port; in every identity
+#define CFG_TUD_CDC_RX_BUFSIZE  512   // was 64 (firmware over USB)
 #define CFG_TUD_CDC_TX_BUFSIZE  512
 #define CFG_TUD_CDC_EP_BUFSIZE  64
 #define CFG_TUD_MSC             0

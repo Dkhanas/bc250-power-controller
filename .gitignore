@@ -8,8 +8,8 @@ out/
 *.dis
 *.map
 *.hex
-# keep released firmware
-!firmware/release/*.uf2
+# the firmware is built by GitHub (.github/workflows/firmware.yml) and comes with each release, not in git
+firmware/release/
 
 # KiCad backups / local state
 *-backups/

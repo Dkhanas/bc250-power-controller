@@ -57,7 +57,7 @@ Check with a multimeter first: ~3.3 V running, 0 V after a SteamOS shutdown.
 
 ## PSU – ATX 24-pin header on the controller board (Mini-Fit Jr 5566-24A2)
 
-Top view, latch towards the wall, **PCB v9 / v12** (pin 1 at the FRONT end; measured on a built v8 board):
+Top view, latch towards the wall, **board v1** (pin 1 at the FRONT end; measured with the real PSU cable):
 ```
             BACK (honeycomb wall)
        Pico-side row     wall-side row (latch)
@@ -77,11 +77,11 @@ Top view, latch towards the wall, **PCB v9 / v12** (pin 1 at the FRONT end; meas
 ```
 `*` = used by the board. 5 V standby is the **4th pin from the back in the Pico-side row**; with the PSU in
 standby (mains on, not started) it reads +5 V. Pin 16 (PS_ON, latch row) also reads ~3–5 V, because the PSU pulls it up;
-the 12V, 5V and 3.3V pins read about 0 V. PCB v10 / v11 had this picture upside down (12 V on GND): never use them.
+the 12V, 5V and 3.3V pins read about 0 V.
 
 ---
 
-## Controller board (PCB v12) – front header row
+## Controller board (v1) – front header row
 Top view, front edge (open side) towards you, left to right (one empty hole between connectors):
 ```
    J1 button        J2      J4 → J4003      J3 second fan
@@ -101,7 +101,6 @@ Top view, front edge (open side) towards you, left to right (one empty hole betw
 A 4-pin fan plug reads GND · 12V · TACH · PWM from its keyed side, so on J3 the **black wire goes to the right
 end** (GND) and the blue PWM wire to the left end.
 
-PCB v9: same order without the gaps (`[LED+ C GND][TPM][T P][PWM TACH 12V GND]`).
 
 ## Test board (perfboard map v16)
 Top view, row 1 = back, col 1 = left:
@@ -136,8 +135,8 @@ Top view, USB at the top (on the board the USB end faces the front):
 | 20 | GP15 | R1 1 kΩ → Q1 → PS_ON (high = PSU on) |
 | 21 | GP16 | button LED+ (PWM) |
 | 22 | GP17 | button C (pull-up, pressed = low) |
-| 24 | GP18 | optional buzzer (passive piezo, e.g. KY-006 **S**; **−** to GND pin 23 or 38), firmware v12+ finds it by itself |
-| 25 | GP19 | optional: buzzer **−** here instead of GND = about twice as loud (firmware v12.0.2+) |
+| 24 | GP18 | optional buzzer (passive piezo, e.g. KY-006 **S**; **−** to GND pin 23 or 38), the firmware finds it by itself |
+| 25 | GP19 | optional: buzzer **−** here instead of GND = about twice as loud |
 | 39 | VSYS | power in from 5VSB through D1 1N5819 |
 | 3 / 18 / 23 | GND | board ground |
 

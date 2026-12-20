@@ -14,27 +14,28 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 It also shuts the console down when it isn't used (Settings), warns when a controller battery is low, and runs a second fan.
 The button light blinks slowly while starting, stays on while running, and blinks fast while shutting down.
 
-| Printed board (PCB v12) | Test board (perfboard) |
+| Printed board (v1) | Test board (perfboard) |
 |---|---|
-| ![PCB v12](pcb/images/top.png) | ![Perfboard](perfboard/images/top-view.png) |
+| ![Board v1](pcb/images/top.png) | ![Perfboard](perfboard/images/top-view.png) |
 
 ## Repository
 
 | Folder | What |
 |---|---|
-| [`firmware/`](firmware/) | Pico 2 W firmware (C, Pico SDK 2.3.1 + Bluepad32). Ready-to-flash file in [`firmware/release/`](firmware/release/) |
-| [`pcb/`](pcb/) | Printed board, v12: KiCad project, Gerbers for JLCPCB / PCBWay / Aisler, notes |
+| [`firmware/`](firmware/) | Pico 2 W firmware (C, Pico SDK 2.3.1 + Bluepad32). Ready-to-flash file in every [Release](https://github.com/Dkhanas/bc250-power-controller/releases/latest) |
+| [`pcb/`](pcb/) | Printed board, v1: KiCad project, Gerbers for JLCPCB / PCBWay / Aisler, notes |
 | [`perfboard/`](perfboard/) | Test board on a 70×90 mm perfboard: hole-by-hole map |
-| [`.github/workflows/`](.github/workflows/) | Automatic firmware build on GitHub; a version tag publishes a Release with the `.uf2` files |
+| [`.github/workflows/`](.github/workflows/) | GitHub builds the firmware: test builds from `dev`, a Release for every new version merged into `master` |
 | [`steamos/`](steamos/README.md) | Console setup (SteamOS, Bazzite, CachyOS ...), one command: case button = full shutdown, `bc250` command, log port without sudo, SSH keep-awake, monitor (temperatures, stutters). Also `bc250-steamos-setup.sh`, the full BC-250 SteamOS setup / after-update script |
 | [`docs/`](docs/) | Build plan (wiring to the BC-250, SteamOS settings, mounting) and [pin drawings](docs/pinout.md) of every connector |
-| [`CHANGELOG.md`](CHANGELOG.md) | Release notes: what's new, fixed and known issues in each firmware and PCB version |
+| [`CHANGELOG.md`](CHANGELOG.md) | Release notes: what's new and fixed in each version |
 | [`bom.csv`](bom.csv) | Parts list for both boards (opens in Excel; GitHub shows it as a table) |
 
 ## Quick start
 
-1. **Put the firmware on the Pico** (once): hold its BOOTSEL button, plug it into a PC, copy
-   `firmware/release/bc250_power_v12.6.0.uf2` onto the `RP2350` drive, wait 10 seconds.
+1. **Put the firmware on the Pico** (once): download `bc250_power_v….uf2` from the
+   [newest Release](https://github.com/Dkhanas/bc250-power-controller/releases/latest), hold the Pico's BOOTSEL button, plug it into a
+   PC, copy the file onto the `RP2350` drive, wait 10 seconds.
 2. **Wire it up:** [`docs/build-plan.md`](docs/build-plan.md), drawings in [`docs/pinout.md`](docs/pinout.md).
    Put the AUTO_PWRON jumper on pins 1–2.
 3. **On the console** (Desktop Mode): download
@@ -84,7 +85,7 @@ your phone to the Wi-Fi `BC250-setup`, and pick your network.
   SteamOS at that moment, which doesn't matter because it's shutting down.
 
 **Hardware**
-- **PCB v12 was checked with KiCad DRC, not built yet.** Check the first board with a multimeter before connecting the PSU (see
+- **Board v1 was checked with KiCad DRC, not built yet.** Check the first board with a multimeter before connecting the PSU (see
   [`pcb/README.md`](pcb/README.md)).
 - **The perfboard map (v16) has the ATX header mirrored.** Wire it by wire colour, not by the hole numbers.
 - **The Pico is always powered from the PSU's 5 V standby rail,** with its Bluetooth radio on, so the PC draws a little more
@@ -96,21 +97,20 @@ your phone to the Wi-Fi `BC250-setup`, and pick your network.
 
 ## ⚠️ Safety notes
 
-- **ATX header orientation:** the two pin rows are **5.5 mm apart** (PCB v1–v8 used 4.2 mm: never use them).
-  With the latch facing the wall, **pin 1 is at the FRONT end** (KiCad's official footprint, measured on a built v8 board).
-  PCB v10 / v11 had it mirrored (12 V on GND): never use them. Use **PCB v9 or v12**.
+- **ATX header orientation:** the two pin rows are **5.5 mm apart**, and with the latch facing the wall **pin 1 is at the FRONT end**
+  (KiCad's official footprint, measured with the real PSU cable). Use the board from this repo.
 - **Pico VBUS (pin 40) stays unconnected** on the board. The USB cable's 5 V (red wire) can leak standby power into a
-  switched-off BC-250; firmware v4 and later handle a normal cable (`USE_VBUS_SENSE 1`).
+  switched-off BC-250; the firmware handles a normal cable (`USE_VBUS_SENSE 1`).
 
 ## Versions
 
 | | Version | Date |
 |---|---|---|
-| Firmware | v12.6.0 | 2026-12-20 |
-| PCB | v12 – v9 ATX pin order (confirmed with the real PSU cable) + gaps between the front headers | 2026-11-06 |
+| Firmware | v1.0.0 | 2026-12-21 |
+| Board | v1 | 2026-12-21 |
 | Perfboard map | v16 (ATX header mirrored – wire it by wire colour) | 2026-10-18 |
 
-**Building:** `bash firmware/build.sh` (library versions pinned in `firmware/deps.env`), or download the `.uf2` from
-GitHub (Actions / Releases).
+**Building:** `bash firmware/build.sh` (library versions pinned in `firmware/deps.env`). GitHub builds it too: every push to `dev`
+is a test build, every merge into `master` with a new version a Release (see `CLAUDE.md`).
 
 **Release notes for every version:** [`CHANGELOG.md`](CHANGELOG.md). Technical details: [`firmware/README.md`](firmware/README.md), [`pcb/README.md`](pcb/README.md).

@@ -77,7 +77,7 @@ async function test() {   // tries the typed settings without saving them
   $('testmsg').className = j.state === 'ok' ? 'ok' : 'bad';
   $('testmsg').textContent = j.msg || ('Test failed' + (r ? ' (' + r.status + ')' : ''));
 }
-async function toggle() {   // v12: on / off, keeping the broker settings
+async function toggle() {   // on / off, keeping the broker settings
   showForm();
   if ($('haon').value === '1' && !savedHost) {   // nothing to connect to yet: fill in the form, then Save
     $('onmsg').className = 'mut'; $('onmsg').textContent = '';

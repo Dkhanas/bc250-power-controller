@@ -30,7 +30,7 @@ ATX_CH = round((ATX_X_PICO + ATX_X_WALL) / 2, 3)   # channel between the two pin
 ATX_PEG_X = round(ATX_X_PICO + 5.04, 3)            # 5566-24A2 snap-in pegs (3.0 mm NPTH)
 ATX_Y1 = g(1, 5)[1]                   # back end of the header (pins 12 / 24) at row 5
 # Latch faces the wall -> pins 13-24 on the wall side, pin 1 at the FRONT end (KiCad 5566-24A2 top view).
-# Measured on a built v8 board with the real PSU cable: 5VSB (pin 9) is the 4th pin from the back in the Pico-side row.
+# Measured with the real PSU cable: 5VSB (pin 9) is the 4th pin from the back in the Pico-side row.
 ATX_NET = {9: "5VSB", 10: "+12V", 15: "GND", 16: "PS_ON"}
 
 def atx_pegs():
@@ -131,7 +131,7 @@ def rect_lines(x1, y1, x2, y2):
 def build():
     out = ['(kicad_pcb (version 20221018) (generator pcbnew)\n',
            '  (general (thickness 1.6))\n  (paper "A4")\n',
-           '  (title_block (title "BC-250 power controller") (rev "12") (comment 1 "From perfboard map v16"))\n',
+           '  (title_block (title "BC-250 power controller") (rev "1") (comment 1 "From perfboard map v16"))\n',
            '''  (layers
     (0 "F.Cu" signal) (31 "B.Cu" signal)
     (32 "B.Adhes" user "B.Adhesive") (33 "F.Adhes" user "F.Adhesive")
@@ -277,7 +277,7 @@ def build():
     texts = [
         ("BACK / HONEYCOMB WALL", (BOARD_W / 2 - 6, 1.6), 0.8, "F.SilkS"),
         ("FRONT / OPEN SIDE", (40.0, BOARD_H - 1.2), 0.8, "F.SilkS"),
-        ("BC-250 PWR v12", (g(9.5, 15)[0], 40), 1.2, "B.SilkS"),
+        ("BC-250 PWR v1", (g(9.5, 15)[0], 40), 1.2, "B.SilkS"),
     ]
     for t, (x, y), sz, layer in texts:
         mir = " (justify mirror)" if layer.startswith("B") else ""

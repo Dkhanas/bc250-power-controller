@@ -107,7 +107,7 @@ static void build_config(void) {
         itfs = usb_n;
         power_ma = 500;
     }
-    // v5: log port (CDC serial, with its own IAD). v12.1: in every identity, always after the controllers, so
+    // log port (CDC serial, with its own IAD). in every identity, always after the controllers, so
     // their interface and endpoint numbers stay the same as without it.
     uint8_t d[] = { TUD_CDC_DESCRIPTOR(itfs, 5, (uint8_t)(0x81 + itfs), 8, (uint8_t)(0x02 + itfs), (uint8_t)(0x82 + itfs), 64) };
     cfg_add(d, sizeof(d));

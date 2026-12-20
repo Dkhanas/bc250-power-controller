@@ -1,7 +1,7 @@
 """BC-250 plugin for Decky Loader - the part that talks to the Pico.
 
 It asks the bc250-page service (steamos/bc250-page.py) through a socket; only that service reads the Pico's USB port.
-Needs firmware v12.6 or newer. Runs as the normal user, steamos/install.sh installs both.
+Needs firmware v1.0.0 or newer. Runs as the normal user, steamos/install.sh installs both.
 """
 import asyncio
 import csv
@@ -222,8 +222,8 @@ class Plugin:
             await asyncio.sleep(3 if was else 10)
 
     async def _pico_task(self):
-        """Messages on the TV if the Pico stops answering while the console is on: it restarts by itself (watchdog, firmware
-        v12.6+), the controllers come back after ~20 s once their middle button is pressed."""
+        """Messages on the TV if the Pico stops answering while the console is on: it restarts by itself (watchdog), the
+        controllers come back after ~20 s once their middle button is pressed."""
         watch = PicoWatch()
         while True:
             try:
@@ -273,6 +273,12 @@ class Plugin:
     async def update_start(self):
         r, err = await self._request("POST", "/local/update")
         return "" if r and r.get("ok") else (r or {}).get("msg") or err or "The update didn't start. Try again."
+
+    async def set_channel(self, channel):
+        if channel not in ("release", "dev"):
+            return False
+        r, _ = await self._request("POST", "/local/channel", {"channel": channel})
+        return bool(r and r.get("ok"))
 
     async def update_look(self):
         """Ask GitHub now. -> what to say: a new version, up to date, or what is wrong."""

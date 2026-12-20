@@ -20,7 +20,7 @@
 #include "settings.h"
 #include "log.h"
 
-// v12: one firmware for everyone - Home Assistant is built in and switched on in Settings (was a separate
+// one firmware for everyone - Home Assistant is built in and switched on in Settings (was a separate
 // bc250_power_ha.uf2 with the version "vN-ha")
 #define FW_VERSION BC250_FW_VERSION
 
@@ -43,14 +43,14 @@ static void wtest_abort(const char* why);
 static uint32_t req_until;         // Wi-Fi requested until (0 = no request)
 
 static bool console_on;            // for WIFI_MODE_WHILE_OFF
-static uint32_t start_hold_until;  // v12.5: console starting: Wi-Fi on until then (0 = no)
+static uint32_t start_hold_until;  // console starting: Wi-Fi on until then (0 = no)
 
 static uint32_t now_ms_net(void) { return to_ms_since_boot(get_absolute_time()); }
 
 const char* net_mode_name(int mode) {
     switch (mode) {
         case WIFI_MODE_ALWAYS: return "always on";
-        case WIFI_MODE_WHILE_OFF: return "automatic";   // v12.6 (was "only while the console is off")
+        case WIFI_MODE_WHILE_OFF: return "automatic";
         case WIFI_MODE_ON_REQUEST: return "only when turned on";
         default: return "off";
     }
@@ -63,7 +63,7 @@ void net_wifi_request(void) {
            settings.ssid[0] ? " (after the last use of the page)" : " - join BC250-setup on your phone");
 }
 
-// ---- v12.6: the phone page moves between the Pico (console off) and SteamOS (console on, over USB), see config.h
+// ---- the phone page moves between the Pico (console off) and SteamOS (console on, over USB), see config.h
 static char page_ip[16];           // SteamOS' address, kept while the console is off: the open page needs both
 static char pico_ip[16];           // the Pico's last address, for the same reason
 static uint32_t page_at;           // last sign of life
@@ -114,7 +114,7 @@ void net_console_state(bool on, bool stop) {
         page_seen = page_lost_logged = false;
         bye_until = prepare_until = 0;
     }
-    if (on && !console_on) {   // v12.5.1: stays on until the console is ready, however it was switched on
+    if (on && !console_on) {   // stays on until the console is ready, however it was switched on
         start_hold_until = now_ms_net() + READY_WAIT_MS + WIFI_WHILE_OFF_GRACE_MS;
         if (!start_hold_until) start_hold_until = 1;
     }
@@ -153,7 +153,7 @@ void net_radio_was_reset(void) {
     sta_enabled = false;   // the chip lost its Wi-Fi state; the netifs were removed
     mdns_on_netif = false;
     scan_req = 0;
-    ctest_abort("the radio was reset - try again");   // v12.6
+    ctest_abort("the radio was reset - try again");
     if (ap_on) {
         dhcpd_stop();
         dnsd_stop();
@@ -175,7 +175,7 @@ static void scan_task(uint32_t t);
 static int setup_channel(void);
 static int json_str(char* out, int n, const char* s);
 
-// v12.6: how the last try to join the saved network ended: "" = not tried since the Pico started, "ok", or what went wrong
+// how the last try to join the saved network ended: "" = not tried since the Pico started, "ok", or what went wrong
 static char last_join[64];
 static int32_t last_rssi;
 static const char* join_error(int ls) {
@@ -242,7 +242,7 @@ static void wifi_start(uint32_t t) {
     if (!sta_fail_since) sta_fail_since = t ? t : 1;
 }
 
-// ---- Wi-Fi check during setup (v9)
+// ---- Wi-Fi check during setup
 // The setup page doesn't just save the network: the Pico first joins it *while the hotspot keeps running*
 // (the radio can do both at once). Only when that works is the network saved and the hotspot closed - after the
 // page has shown the result. Wrong password / network not found: nothing is saved, the hotspot stays, the page
@@ -347,7 +347,7 @@ static int wtest_json(char* b, int n) {
                     wt.st == WT_RUNNING ? (long)((int32_t)(wt.deadline - now_ms_net()) / 1000) : 0L);
 }
 
-// ---- v12.6: "Test connection" from SteamOS over USB, while the console is on (no hotspot involved)
+// ---- "Test connection" from SteamOS over USB, while the console is on (no hotspot involved)
 // Joins the saved network, or a new one that is saved only if joining works; then tries to reach USB_TEST_HOST. Stays
 // connected until SteamOS has opened the Pico's page (POST /api/wifi_test_done) or USB_TEST_HOLD_MS.
 typedef enum { CT_IDLE, CT_START, CT_JOIN, CT_NET, CT_HOLD } ctest_state_t;
@@ -530,7 +530,7 @@ static int ctest_json(char* b, int n) {
                     (unsigned long)ct.seq, ss, m, ct.ip, ct.inet, ct.fresh ? "true" : "false");
 }
 
-// v12: settings are saved for many reasons (sound level, auto-off, PIN...). Only a different network name or
+// settings are saved for many reasons (sound level, auto-off, PIN...). Only a different network name or
 // password means rejoining: before, every save dropped Wi-Fi for ~10 s (the page lost the Pico after each change).
 static bool wifi_settings_changed(bool first) {
     static char ss[sizeof(settings.ssid)], pw[sizeof(settings.pass)];
@@ -545,7 +545,7 @@ static void wifi_task(uint32_t t) {
         bool first = seen_settings == 0xFFFFFFFFu;
         seen_settings = settings_version;
         if (!wifi_settings_changed(first)) goto settings_done;   // nothing for Wi-Fi (the mode is checked below)
-        joined("");   // v12.6: another network / password: not tried yet
+        joined("");   // another network / password: not tried yet
         sta_fail_since = 0;
         if (ap_on && settings.ssid[0] && wt.st == WT_OK && t - wt.done_at < 1000) {
             ap_until = t + WIFI_TEST_SHOW_MS;   // checked + saved: hotspot stays until the page has shown it
@@ -564,11 +564,11 @@ settings_done:
         page_lost_logged = true;
         printf("bc250: page: lost the SteamOS page for %lu s (frozen?) - Wi-Fi on\n", (unsigned long)(PAGE_LOST_MS / 1000));
     }
-    if (ctest_task(t)) return;   // v12.6
+    if (ctest_task(t)) return;
 
     // ---- Wi-Fi allowed at all right now? (Settings: always / only while console off / only when turned on / off)
     if (!wifi_allowed(t)) {
-        // v12.6: the Wi-Fi page (through SteamOS) wants the list of networks: radio on just for the search
+        // the Wi-Fi page (through SteamOS) wants the list of networks: radio on just for the search
         if (scan_req) {
             if (!sta_enabled) {
                 cyw43_arch_enable_sta_mode();
@@ -644,7 +644,7 @@ settings_done:
     if (sta_enabled && ls == CYW43_LINK_UP) {
         sta_fail_since = 0;
         static uint32_t rssi_at;
-        if (w != W_UP || t - rssi_at >= 30000) {   // v12.6: kept for when Wi-Fi is off again
+        if (w != W_UP || t - rssi_at >= 30000) {   // kept for when Wi-Fi is off again
             rssi_at = t;
             cyw43_wifi_get_rssi(&cyw43_state, &last_rssi);
         }
@@ -681,7 +681,7 @@ settings_done:
     // connecting, failed or not started yet
     bool failed = (ls == CYW43_LINK_FAIL || ls == CYW43_LINK_NONET || ls == CYW43_LINK_BADAUTH);
     if (failed && w_deadline) {
-        // v12.5: in the first minute try again soon (the first search after a start often misses the network)
+        // in the first minute try again soon (the first search after a start often misses the network)
         uint32_t wait = ls != CYW43_LINK_BADAUTH && ms_since(t, sta_fail_since) < 60000 ? 3000 : 30000;
         printf("bc250: wifi: failed (%s) - retrying in %lu s\n",
                ls == CYW43_LINK_BADAUTH ? "wrong password" : ls == CYW43_LINK_NONET ? "network not found" : "error",
@@ -726,7 +726,7 @@ static int status_json(char* b, int n) {
     if (s.battery_min >= 0) k += snprintf(b + k, (size_t)(n - k), "%d", s.battery_min);
     else k += snprintf(b + k, (size_t)(n - k), "null");
 
-    // paired controllers (v8)
+    // paired controllers
     static bt_ctrl_info_t c[8];
     int nc = bt_controllers(c, 8);
     k += snprintf(b + k, (size_t)(n - k), ",\"ctrls\":[");
@@ -757,7 +757,7 @@ static int status_json(char* b, int n) {
                   ss, w == W_UP ? "true" : "false", lj, (long)last_rssi, pico_ip, page_ip, page_lost(t) ? "true" : "false", s.hang_restart ? "true" : "false",
                   s.auto_off_min, s.auto_off_in_s,
                   FW_VERSION);
-    if (k < n - 1) k += ota_status_json(b + k, n - k);   // v9: firmware slot / update result
+    if (k < n - 1) k += ota_status_json(b + k, n - k);   // firmware slot / update result
     if (k < n - 1) k += snprintf(b + k, (size_t)(n - k), "}");
     return k;
 }
@@ -855,7 +855,7 @@ static int networks_json(char* b, int n) {
     return k;
 }
 
-static bool via_usb;   // v12.6: answering a request that came through SteamOS
+static bool via_usb;   // answering a request that came through SteamOS
 
 static int settings_json(char* b, int n) {
     char ss[80], mh[140], mu[70];
@@ -935,14 +935,14 @@ static void settings_apply(const char* body, char* msg, int mn) {
         settings.buzzer_mode = (uint8_t)(v[0] - '0');
     if (form_get(body, "wifi_mode", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1] &&
         (FEATURE_HOME_ASSISTANT || v[0] == '1' || v[0] == '3')) settings.wifi_mode = (uint8_t)(v[0] - '0');
-    if (form_get(body, "auto_off", v, sizeof(v)) && v[0]) {   // v11: minutes, 0 = never
+    if (form_get(body, "auto_off", v, sizeof(v)) && v[0]) {   // minutes, 0 = never
         char* e;
         long m = strtol(v, &e, 10);
         if (!*e && m >= 0 && m <= AUTO_OFF_MAX_MIN) settings.auto_off_min = (uint16_t)m;
     }
     if (form_get(body, "pin_clear", v, sizeof(v)) && v[0] == '1') settings.pin[0] = 0;
     else if (form_get(body, "pin", v, sizeof(v)) && v[0]) {
-        size_t l = strlen(v), d = strspn(v, "0123456789");   // v11: digits only, 4-15
+        size_t l = strlen(v), d = strspn(v, "0123456789");   // digits only, 4-15
         if (d == l && l >= 4 && l < sizeof(settings.pin)) snprintf(settings.pin, sizeof(settings.pin), "%s", v);
         else {
             snprintf(msg, (size_t)mn, "The PIN must be 4-15 digits - nothing saved.");
@@ -966,16 +966,16 @@ typedef struct hconn {
     char req[1280];
     uint16_t len;
     bool done;
-    bool usb, local;   // v12.6: came over USB from SteamOS (no pcb); from a program on the console (no PIN needed)
+    bool usb, local;   // came over USB from SteamOS (no pcb); from a program on the console (no PIN needed)
     int code;          // ... its answer
     const char* type;
     const char* body;
     int blen;
     uint8_t idle;
-    // v11: embedded file still to send (streamed as the send buffer frees up; files can exceed TCP_SND_BUF)
+    // embedded file still to send (streamed as the send buffer frees up; files can exceed TCP_SND_BUF)
     const uint8_t* out;
     uint32_t out_left;
-    // v9: firmware upload (POST /api/update) - the body is streamed into flash by net_task, not kept here
+    // firmware upload (POST /api/update) - the body is streamed into flash by net_task, not kept here
     bool upload;
     struct pbuf* upq;          // received, not yet written (TCP window stays closed until written: flow control)
     uint16_t pre_off, pre_len; // body bytes that arrived with the headers (in req)
@@ -984,7 +984,7 @@ typedef struct hconn {
 static hconn_t hc[HTTP_CONNS];
 
 static uint32_t reboot_at;      // restart into the new firmware then (0 = no)
-static bool reboot_back;        // v11: ... or go back to the previous firmware
+static bool reboot_back;        // ... or go back to the previous firmware
 
 static void up_drop(hconn_t* c) {   // stop an upload on this connection (if any)
     if (c->upq) {
@@ -1012,7 +1012,7 @@ static void h_close(hconn_t* c) {
     c->pcb = NULL;
 }
 
-// v12.6: the page stays open while it moves between the Pico and SteamOS, so it asks "the other" address: allowed for
+// the page stays open while it moves between the Pico and SteamOS, so it asks "the other" address: allowed for
 // pages that came from one of our own addresses only.
 static int cors(hconn_t* c, char* b, int n) {
     b[0] = 0;
@@ -1058,9 +1058,8 @@ static void h_send(hconn_t* c, int code, const char* type, const char* body, int
     c->done = true;
 }
 
-// v11: queue as much of the pending file as the send buffer takes now; h_sent() calls it again as the
-// browser acknowledges data. (Before v11 the whole file went in one tcp_write, which fails with ERR_MEM -
-// header sent, no body - once a file is bigger than TCP_SND_BUF: the v11 settings page was.)
+// queue as much of the pending file as the send buffer takes now; h_sent() calls it again as the
+// browser acknowledges data. (One tcp_write for a whole file fails with ERR_MEM once it is bigger than TCP_SND_BUF.)
 static void h_pump(hconn_t* c) {
     if (!c->pcb) return;
     bool wrote = false;
@@ -1136,9 +1135,9 @@ static bool host_is_me(const char* req) {
     return strncmp(h, "192.168.4.1", 11) == 0 && (h[11] == '\r' || h[11] == ':');
 }
 
-// ---- v11: log for the web page (one copy at a time; kept until it has been sent)
+// ---- log for the web page (one copy at a time; kept until it has been sent)
 static char log_copy[LOG_SIZE];
-static bool log_copy_usb;   // v12.6: being sent over USB
+static bool log_copy_usb;   // being sent over USB
 static bool log_copy_busy(void) {
     if (log_copy_usb) return true;
     for (int i = 0; i < HTTP_CONNS; i++)
@@ -1152,7 +1151,7 @@ static int mqtt_test_json(char* b, int n);
 static bool mqtt_test_start(const char* body, char* err, int en);
 static bool mqtt_up(void);
 
-// ---- v11: details for the status page
+// ---- details for the status page
 static int diag_json(char* b, int n) {
     app_status_t s;
     app_get_status(&s);
@@ -1198,7 +1197,7 @@ static int diag_json(char* b, int n) {
                     (h.gave_up || s.bt_dead) ? "true" : "false", warn);
 }
 
-// v12.6: a firmware arrived completely: restart into it now (true), or once the console is off. With the console on only if it
+// a firmware arrived completely: restart into it now (true), or once the console is off. With the console on only if it
 // is fully up and the new firmware keeps it on.
 static bool up_finish(uint32_t t, const char* version) {
     app_status_t st;
@@ -1217,7 +1216,7 @@ static bool up_finish(uint32_t t, const char* version) {
 
 static char resp[3072];   // response buffer (lwIP callbacks run one at a time; keeps it off the small stack)
 
-// ---- v12.6: firmware from SteamOS over USB (bc250-page service), in pieces: fw_begin len=N, fw_data off=N&d=BASE64URL ...,
+// ---- firmware from SteamOS over USB (bc250-page service), in pieces: fw_begin len=N, fw_data off=N&d=BASE64URL ...,
 // fw_end ver=vX.Y.Z&now=1. Into the free slot while everything goes on. now=1: starts right away, the console stays on
 // (answer "live":true); without it, or if that firmware can't: once the console is off (ota_stage).
 static uint32_t usb_fw_got;
@@ -1256,7 +1255,7 @@ static void h_usb_fw(hconn_t* c, const char* what, const char* body) {
         }
     } else if (strcmp(what, "end") == 0) {
         form_get(body, "ver", v, 16);
-        ok = strcmp(v, "new") == 0 || (v[0] == 'v' && strspn(v + 1, "0123456789.") == strlen(v + 1));
+        ok = strcmp(v, "new") == 0 || (v[0] == 'v' && strspn(v + 1, "0123456789.-dev") == strlen(v + 1));
         if (!ok) snprintf(err, sizeof(err), "no version");
         else if (ota_end(err, sizeof(err))) ok = false;
         else if (form_get(body, "now", now, sizeof(now)) && now[0] == '1') live = up_finish(now_ms_net(), v);
@@ -1269,7 +1268,7 @@ static void h_usb_fw(hconn_t* c, const char* what, const char* body) {
 
 static void h_handle(hconn_t* c) {
     bool ap_on_ = ap_on;
-#define ap_on (ap_on_ && !c->usb)   // v12.6: a request over USB has nothing to do with the setup hotspot
+#define ap_on (ap_on_ && !c->usb)   // a request over USB has nothing to do with the setup hotspot
     char method[8] = "", path[48] = "";
     sscanf(c->req, "%7s %47s", method, path);
     char* q = strchr(path, '?');
@@ -1277,7 +1276,7 @@ static void h_handle(hconn_t* c) {
     bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
     const char* body = strstr(c->req, "\r\n\r\n");
     body = body ? body + 4 : "";
-    if (strcmp(method, "OPTIONS") == 0) {   // v12.6: the browser asks before a request to "the other" address
+    if (strcmp(method, "OPTIONS") == 0) {   // the browser asks before a request to "the other" address
         h_send_hdr(c, 204, "text/plain", 0,
                    "Access-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: X-PIN, Content-Type\r\n"
                    "Access-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 600\r\n");
@@ -1286,7 +1285,7 @@ static void h_handle(hconn_t* c) {
         return;
     }
 
-    // Somebody is using the page: keeps Wi-Fi on and restarts the auto-off count (v11). v12.5: only opening a page and
+    // Somebody is using the page: keeps Wi-Fi on and restarts the auto-off count. only opening a page and
     // actions (POST) count, and `busy` from the SSH helper. The page refreshes itself with GET /api/...: that doesn't
     // count, else a forgotten browser tab would keep the console on for good.
     if (ap_on || post || strncmp(path, "/api/", 5) != 0 || strcmp(path, "/api/busy") == 0) {
@@ -1306,7 +1305,7 @@ static void h_handle(hconn_t* c) {
         if (strcmp(path, "/") == 0 || strcmp(path, "/index.html") == 0) a = asset(ap_on ? "/setup.html" : "/index.html");
         else if (strcmp(path, "/settings") == 0) a = asset(ap_on ? "/setup.html" : "/settings.html");
         else if (strncmp(path, "/settings/", 10) == 0 && !strchr(path + 10, '/') && !strchr(path + 10, '.')) {
-            char f[64];   // v11: one page per section, /settings/wifi -> settings-wifi.html
+            char f[64];   // one page per section, /settings/wifi -> settings-wifi.html
             snprintf(f, sizeof(f), "/settings-%s.html", path + 10);
             a = asset(ap_on ? "/setup.html" : f);
         }
@@ -1319,7 +1318,7 @@ static void h_handle(hconn_t* c) {
     }
 
     // ---- read-only API (no PIN)
-    if (strcmp(path, "/api/busy") == 0) {   // v11: "console in use" from the BC-250 (SSH helper); counted above
+    if (strcmp(path, "/api/busy") == 0) {   // "console in use" from the BC-250 (SSH helper); counted above
         h_send(c, 200, "application/json", "{\"ok\":true}", 11);
         return;
     }
@@ -1331,11 +1330,11 @@ static void h_handle(hconn_t* c) {
         h_send(c, 200, "application/json", resp, c->usb ? ctest_json(resp, sizeof(resp)) : wtest_json(resp, sizeof(resp)));
         return;
     }
-    if (get && strcmp(path, "/api/diag") == 0) {   // v11: status page
+    if (get && strcmp(path, "/api/diag") == 0) {   // status page
         h_send(c, 200, "application/json", resp, diag_json(resp, sizeof(resp)));
         return;
     }
-    if (get && strcmp(path, "/api/mqtt_test") == 0) {   // v11: result of the Home Assistant connection test
+    if (get && strcmp(path, "/api/mqtt_test") == 0) {   // result of the Home Assistant connection test
         h_send(c, 200, "application/json", resp, mqtt_test_json(resp, sizeof(resp)));
         return;
     }
@@ -1346,8 +1345,8 @@ static void h_handle(hconn_t* c) {
 
     // ---- everything else needs POST (settings GET too) and the PIN, if one is set
     bool settings_get = get && strcmp(path, "/api/settings") == 0;
-    bool log_get = get && strcmp(path, "/api/log") == 0;   // v11: the log can name networks and controllers
-    bool kept_get = get && strcmp(path, "/api/log_kept") == 0;   // v11: important lines kept in flash
+    bool log_get = get && strcmp(path, "/api/log") == 0;   // the log can name networks and controllers
+    bool kept_get = get && strcmp(path, "/api/log_kept") == 0;   // important lines kept in flash
     if (!post && !settings_get && !log_get && !kept_get) {
         h_send(c, 405, "text/plain", "use POST", 8);
         return;
@@ -1375,13 +1374,13 @@ static void h_handle(hconn_t* c) {
         h_send_stream(c, "text/plain; charset=utf-8", (const uint8_t*)log_copy, len, NULL);
         return;
     }
-    if (strcmp(path, "/api/log_kept/clear") == 0) {   // v11
+    if (strcmp(path, "/api/log_kept/clear") == 0) {
         log_keep_clear();
         printf("bc250: web: kept log lines cleared\n");
         h_send(c, 200, "application/json", "{\"ok\":true}", 11);
         return;
     }
-    if (strcmp(path, "/api/mqtt_test") == 0) {   // v11: try the broker with the typed settings (not saved)
+    if (strcmp(path, "/api/mqtt_test") == 0) {   // try the broker with the typed settings (not saved)
         char err[120] = "";
         if (mqtt_test_start(body, err, sizeof(err))) h_send(c, 200, "application/json", resp, mqtt_test_json(resp, sizeof(resp)));
         else {
@@ -1403,7 +1402,7 @@ static void h_handle(hconn_t* c) {
         form_get(body, "ssid", ss, sizeof(ss));
         form_get(body, "pass", pw, sizeof(pw));
         const char* err = "";
-        if (c->usb) {   // v12.6: without a name = the saved network
+        if (c->usb) {   // without a name = the saved network
             bool ok = ctest_begin(ss, pw, &err);
             if (ok) h_send(c, 200, "application/json", resp, ctest_json(resp, sizeof(resp)));
             else h_send(c, 409, "application/json", resp, snprintf(resp, sizeof(resp), "{\"ok\":false,\"msg\":\"%s\"}", err));
@@ -1422,12 +1421,12 @@ static void h_handle(hconn_t* c) {
         h_send(c, 200, "application/json", "{\"ok\":true}", 11);
         return;
     }
-    if (strcmp(path, "/api/wifi_test_done") == 0) {   // v12.6: SteamOS has tried to open the page: no need to stay connected
+    if (strcmp(path, "/api/wifi_test_done") == 0) {   // SteamOS has tried to open the page: no need to stay connected
         if (ct.st == CT_HOLD) ctest_end(true, "");
         h_send(c, 200, "application/json", "{\"ok\":true}", 11);
         return;
     }
-    if (strcmp(path, "/api/prepare") == 0) {   // v12.6: the page's power button is being held: get Wi-Fi ready
+    if (strcmp(path, "/api/prepare") == 0) {   // the page's power button is being held: get Wi-Fi ready
         net_prepare();
         h_send(c, 200, "application/json", "{\"ok\":true}", 11);
         return;
@@ -1439,7 +1438,7 @@ static void h_handle(hconn_t* c) {
         else h_send(c, 404, "text/plain", "unknown controller", 18);
         return;
     }
-    if (strcmp(path, "/api/rollback") == 0) {   // v11: go back to the firmware from before the last update
+    if (strcmp(path, "/api/rollback") == 0) {   // go back to the firmware from before the last update
         char m[160], js[200];
         app_status_t st;
         app_get_status(&st);
@@ -1462,7 +1461,7 @@ static void h_handle(hconn_t* c) {
         }
         return;
     }
-    if (strcmp(path, "/api/beep") == 0) {   // v12: Settings -> Sounds -> Test (with the chosen, maybe unsaved, volume)
+    if (strcmp(path, "/api/beep") == 0) {   // Settings -> Sounds -> Test (with the chosen, maybe unsaved, volume)
         char v[4];
         int snd = settings.sound;
         if (form_get(body, "sound", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1]) snd = v[0] - '0';
@@ -1471,7 +1470,7 @@ static void h_handle(hconn_t* c) {
         h_send(c, ok ? 200 : 409, "application/json", ok ? "{\"ok\":true}" : "{\"ok\":false}", ok ? 11 : 12);
         return;
     }
-    if (strcmp(path, "/api/buzzer_check") == 0) {   // v12: look for the buzzer again (after connecting one)
+    if (strcmp(path, "/api/buzzer_check") == 0) {   // look for the buzzer again (after connecting one)
         bool f = buzzer_detect();
         if (f) buzzer_play(SND_TEST);
         h_send(c, 200, "application/json", resp,
@@ -1494,7 +1493,7 @@ static void h_handle(hconn_t* c) {
 #undef ap_on
 }
 
-// ---- v12.6: the page through SteamOS: the same requests and answers as over Wi-Fi, see net.h
+// ---- the page through SteamOS: the same requests and answers as over Wi-Fi, see net.h
 static hconn_t usb_hc;
 int net_usb_http(const char* cmd, char* out, int n, const uint8_t** ext, uint32_t* ext_len) {
     char method[8] = "", path[48] = "", pin[20] = "";
@@ -1529,7 +1528,7 @@ int net_usb_http(const char* cmd, char* out, int n, const uint8_t** ext, uint32_
 }
 void net_usb_http_done(void) { log_copy_usb = false; }
 
-// ---- v9: firmware upload. The page sends the .uf2 file as the raw body of POST /api/update.
+// ---- firmware upload. The page sends the .uf2 file as the raw body of POST /api/update.
 static void up_reply(hconn_t* c, int code, const char* m) {
     char js[200];
     json_str(js, sizeof(js), m);
@@ -1577,7 +1576,7 @@ static void up_task(uint32_t t) {
         printf("bc250: update: console is off - restarting into the new firmware\n");
         ota_reboot();
     }
-    if (reboot_at && !reboot_back && stopping) {   // v12.6: the console began to shut down: after that
+    if (reboot_at && !reboot_back && stopping) {   // the console began to shut down: after that
         ota_stage("new");
         reboot_at = 0;
     }
@@ -1651,7 +1650,7 @@ static err_t h_recv(void* arg, struct tcp_pcb* pcb, struct pbuf* p, err_t err) {
         h_close(c);
         return ERR_OK;
     }
-    if (c->upload) {   // v9: firmware upload - queue it, net_task writes it to flash and opens the window again
+    if (c->upload) {   // firmware upload - queue it, net_task writes it to flash and opens the window again
         if (c->upq) pbuf_cat(c->upq, p);
         else c->upq = p;
         c->idle = 0;
@@ -1686,8 +1685,8 @@ static err_t h_recv(void* arg, struct tcp_pcb* pcb, struct pbuf* p, err_t err) {
 static err_t h_poll(void* arg, struct tcp_pcb* pcb) {
     (void)pcb;
     hconn_t* c = arg;
-    if (c && c->out_left) h_pump(c);         // v11: retry a send that found the buffer full
-    // ~5 s without progress; v12: 15 s for a firmware upload (Wi-Fi shares the radio with Bluetooth, gaps happen)
+    if (c && c->out_left) h_pump(c);         // retry a send that found the buffer full
+    // ~5 s without progress; 15 s for a firmware upload (Wi-Fi shares the radio with Bluetooth, gaps happen)
     if (c && ++c->idle >= (c->upload ? 30 : 10)) {
         if (c->upload) printf("bc250: update: no data for 15 s - upload stopped\n");
         h_close(c);
@@ -1743,7 +1742,7 @@ static void http_start(void) {
 }
 
 // ================================================================== MQTT + Home Assistant discovery
-// v12: always built in; runs only when switched on in Settings (settings.ha_on) and a broker is set.
+// always built in; runs only when switched on in Settings (settings.ha_on) and a broker is set.
 static mqtt_client_t* mq;
 static bool mq_want, mq_busy_dns, mq_pub_busy;
 static uint32_t mq_retry_at, mq_state_at;
@@ -1913,7 +1912,7 @@ static void mq_dns_found(const char* name, const ip_addr_t* ip, void* arg) {
     mq_connect_ip();
 }
 
-// ---- v11: connection test for the settings page: a second, short-lived client with the typed settings
+// ---- connection test for the settings page: a second, short-lived client with the typed settings
 enum { MT_IDLE, MT_RUN, MT_OK, MT_FAIL };
 static struct {
     int st;
@@ -2029,13 +2028,13 @@ static void mqtt_on_wifi(bool up) {
 
 static void mqtt_task(uint32_t t) {
     static uint32_t seen = 0xFFFFFFFFu;
-    if (!mq && !settings_ha_active()) return;   // v12: Home Assistant off - no MQTT client at all
+    if (!mq && !settings_ha_active()) return;   // Home Assistant off - no MQTT client at all
     if (!mq) {
         mq = mqtt_client_new();
         if (!mq) return;
         mqtt_set_inpub_callback(mq, mq_incoming_topic, mq_incoming_data, NULL);
     }
-    // v12: only when something Home Assistant uses changed (not on every save, e.g. the sound level)
+    // only when something Home Assistant uses changed (not on every save, e.g. the sound level)
     static char mq_cfg[sizeof(settings.mqtt_host) + sizeof(settings.mqtt_user) + sizeof(settings.mqtt_pass) + 16];
     bool mq_changed = false;
     if (settings_version != seen) {
@@ -2048,7 +2047,7 @@ static void mqtt_task(uint32_t t) {
     }
     if (mq_changed) {   // broker changed: reconnect with the new settings
         if (mqtt_client_is_connected(mq)) {
-            // v12: switched off (or broker changed): tell Home Assistant first, so the device shows "unavailable"
+            // switched off (or broker changed): tell Home Assistant first, so the device shows "unavailable"
             char tp[40];
             snprintf(tp, sizeof(tp), "%s/availability", base);
             mqtt_publish(mq, tp, "offline", 7, 1, 1, NULL, NULL);
@@ -2102,12 +2101,12 @@ void net_init(void) {
 }
 
 void net_task(uint32_t t) {
-    up_task(t);   // v9: firmware upload -> flash, restart into it
+    up_task(t);   // firmware upload -> flash, restart into it
     wifi_task(t);
     scan_task(t);
     if (w == W_UP) mqtt_task(t);
     else change_pending = false;
-    mqtt_test_task(t);   // v11
+    mqtt_test_task(t);
 }
 
 void net_print_status(void) {

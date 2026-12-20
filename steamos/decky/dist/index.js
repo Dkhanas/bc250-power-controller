@@ -125,6 +125,8 @@ const getState = callable("get_state");
 const setSetting = callable("set_setting");
 const updateStart = callable("update_start");
 const updateLook = callable("update_look");
+const setChannel = callable("set_channel");
+const CHANNELS = [{ data: "release", label: "Stable (releases)" }, { data: "dev", label: "Testing (dev branch)" }];
 const action = callable("action");
 const wifiTest = callable("wifi_test");
 const wifiJoin = callable("wifi_join");
@@ -539,11 +541,22 @@ function Content() {
             cfg.buzzer.usable && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.DropdownItem, { icon: window.SP_REACT.createElement(FaVolumeUp, null), label: "Beeps", layout: "below", rgOptions: options(SOUND), selectedOption: cfg.sound, onChange: async (o) => { await change("sound", o.data); if (o.data !== 2)
                         action("beep"); } })),
+            s.update && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.DropdownItem, { icon: window.SP_REACT.createElement(FaDownload, null), label: "Updates", layout: "below", rgOptions: CHANNELS, selectedOption: s.update.channel ?? "release", description: s.update.channel === "dev" ? "Every change on the dev branch. For testing, may have bugs." : undefined, onChange: async (o) => {
+                        let ok = false;
+                        try {
+                            ok = await setChannel(o.data);
+                        }
+                        catch (e) { /* said below */ }
+                        toaster.toast({ title: "BC-250", body: !ok ? "Not saved. Try again." : o.data === "dev"
+                                ? "Testing: the Update button now follows the dev branch." : "Stable: back to releases from the next release on." });
+                    } })),
             window.SP_REACT.createElement(CheckUpdates, null),
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement("div", { style: { textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" } },
                     "Pico ",
-                    st.version)))));
+                    st.version,
+                    s.update?.channel === "dev" && s.update.source ? ` · dev ${s.update.source}` : "")))));
 }
 // Sent by main.py 10, 5 and 1 min before the Pico turns the console off
 function autoOffWarning(min) {

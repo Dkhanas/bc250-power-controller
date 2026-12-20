@@ -23,19 +23,24 @@ set(CMAKE_C_STANDARD 11)
 set(CMAKE_CXX_STANDARD 17)
 pico_sdk_init()
 
-# Firmware version vMAJOR.MINOR.PATCH (from v12.0.0; before: v9, v10, v11):
+# Firmware version vMAJOR.MINOR.PATCH:
 #   MAJOR = a big release (new hardware support, things that change how it's used), MINOR = new features / settings,
 #   PATCH = fixes only. Raise it for every release - it is also the image version the RP2350 bootrom uses to pick
 #   between the two firmware slots (A/B, see partition_table.json). The bootrom only knows MAJOR and MINOR (16 bit),
-#   so the image gets MINOR = MINOR * 100 + PATCH (12.1.3 -> 12, 103): newer still always compares higher.
-set(BC250_FW_MAJOR 12)
-set(BC250_FW_MINOR 6)
+#   so the image gets MINOR = MINOR * 100 + PATCH (1.2.3 -> 1, 203): newer still always compares higher.
+set(BC250_FW_MAJOR 1)
+set(BC250_FW_MINOR 0)
 set(BC250_FW_PATCH 0)
 if(BC250_FW_PATCH GREATER 99 OR BC250_FW_MINOR GREATER 654)
     message(FATAL_ERROR "BC250_FW_PATCH must be 0-99 and BC250_FW_MINOR 0-654")
 endif()
 math(EXPR BC250_FW_IMAGE_MINOR "${BC250_FW_MINOR} * 100 + ${BC250_FW_PATCH}")
-set(BC250_FW_VERSION "v${BC250_FW_MAJOR}.${BC250_FW_MINOR}.${BC250_FW_PATCH}")
+# Test builds from the dev branch get "-dev" (v1.0.1-dev; GitHub sets it, or BC250_FW_SUFFIX=-dev bash firmware/build.sh): shown
+# everywhere, and a release of the same number counts as newer. The bootrom's image version is the same as without it.
+if(NOT DEFINED BC250_FW_SUFFIX)
+    set(BC250_FW_SUFFIX "")
+endif()
+set(BC250_FW_VERSION "v${BC250_FW_MAJOR}.${BC250_FW_MINOR}.${BC250_FW_PATCH}${BC250_FW_SUFFIX}")
 message(STATUS "BC-250 firmware ${BC250_FW_VERSION}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/fw_version.txt "${BC250_FW_VERSION}")   # checked by the release workflow
 
@@ -55,7 +60,7 @@ set(BC250_SOURCES
     ${BTSTACK_MISSING_SOURCES}
 )
 
-# v8: web pages (firmware/web/) are embedded into the firmware as web_assets.h
+# web pages (firmware/web/) are embedded into the firmware as web_assets.h
 set(WEB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/web)
 set(WEB_FILES index.html setup.html settings.html settings-wifi.html settings-power.html settings-pin.html
     settings-ha.html settings-sound.html settings-firmware.html settings-status.html settings-log.html style.css app.js manifest.webmanifest icon.png)
@@ -67,7 +72,7 @@ add_custom_command(OUTPUT ${WEB_HDR}
     COMMENT "Embedding web pages")
 add_custom_target(bc250_web DEPENDS ${WEB_HDR})
 
-# v9: flash layout with two firmware slots (A/B) for updates from the web page. The firmware carries it
+# flash layout with two firmware slots (A/B) for updates from the web page. The firmware carries it
 # (generated/pt_data.h) and sets it up by itself the first time it starts on a Pico without it (ota.c), so only
 # the firmware file is copied over USB. bc250_partition_table.uf2 is still built, as a fallback.
 pico_init_picotool()
@@ -95,7 +100,7 @@ include_directories(${BTSTACK_ROOT}/src)
 
 add_subdirectory(${BLUEPAD32_ROOT}/src/components/bluepad32 libbluepad32)
 
-# v8: Bluepad32's CMake links pico_cyw43_arch_none (no Wi-Fi). Swap it for the lwIP variant so the whole
+# Bluepad32's CMake links pico_cyw43_arch_none (no Wi-Fi). Swap it for the lwIP variant so the whole
 # firmware is built with the same CYW43 driver settings (CYW43_LWIP=1); Bluepad32 itself stays unmodified.
 foreach(prop LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
     get_target_property(_bp32_libs bluepad32 ${prop})
@@ -105,8 +110,8 @@ foreach(prop LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
     endif()
 endforeach()
 
-# v12: one firmware file for everyone (bc250_power.uf2). Home Assistant (MQTT) is built in and switched on in
-# Settings; up to v11 it was a second file, bc250_power_ha.uf2.
+# one firmware file for everyone (bc250_power.uf2). Home Assistant (MQTT) is built in and switched on in
+# Settings.
 function(bc250_firmware name)
     add_executable(${name} ${BC250_SOURCES} ${WEB_HDR} ${PT_HDR})
     add_dependencies(${name} bc250_web bc250_partition_table)
@@ -134,11 +139,11 @@ function(bc250_firmware name)
     # Wi-Fi host name (DHCP); the web page is also announced as bc250.local (mDNS)
     target_compile_definitions(${name} PRIVATE CYW43_HOST_NAME=\"bc250\"
         BC250_FW_VERSION=\"${BC250_FW_VERSION}\"
-        PICO_CRT0_IMAGE_TYPE_TBYB=1)   # v9: an update starts "on trial" and is kept only once it runs (ota.c)
-    # v9: version (A/B choice) + SHA-256 hash in the image: the bootrom refuses a damaged firmware
+        PICO_CRT0_IMAGE_TYPE_TBYB=1)   # an update starts "on trial" and is kept only once it runs (ota.c)
+    # version (A/B choice) + SHA-256 hash in the image: the bootrom refuses a damaged firmware
     pico_set_binary_version(${name} MAJOR ${BC250_FW_MAJOR} MINOR ${BC250_FW_IMAGE_MINOR})
     pico_hash_binary(${name})
-    # The log goes to RAM (log.c), read over USB or on the page. v12.6: no copy to the UART (GP0) any more: that stopped the
+    # The log goes to RAM (log.c), read over USB or on the page. no copy to the UART (GP0) any more: that stopped the
     # Pico for ~3 ms per line, also while controllers were in use.
     pico_enable_stdio_usb(${name} 0)
     pico_enable_stdio_uart(${name} 0)

@@ -30,7 +30,7 @@
 <script src="/app.js"></script>
 <script>
 let cur = {};
-// v12.5.3: our own dropdown instead of <select>, which can't show the signal icon. net = chosen network, '' = other.
+// our own dropdown instead of <select>, which can't show the signal icon. net = chosen network, '' = other.
 let net = null, nets = null;   // nets: scan result by name, strongest first (null = still looking)
 function netIcons(n) {
   const x = nets && nets[n];
@@ -107,7 +107,7 @@ async function save() {
   if (cur.usb) { testNet(f); return; }
   if (await saveSettings(f, 'save', 'msg')) { $('pass').value = ''; markClean(); }
 }
-// v12.6: console on: the Pico's Wi-Fi is free, so it tries the network first and saves it only if that works
+// console on: the Pico's Wi-Fi is free, so it tries the network first and saves it only if that works
 async function testNet(f) {
   const out = (cls, text) => { $('msg').className = cls; $('msg').textContent = text; };
   if (f.ssid === cur.ssid && !f.pass) f = {};   // unchanged: just test it

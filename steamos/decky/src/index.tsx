@@ -15,7 +15,7 @@ declare global { namespace JSX {   // for <div>, <svg> and children
 
 interface Controller {
   addr: string; name: string; conn: boolean; bat: number; lvl: string; chg: boolean; usb: boolean; sig?: number;
-  last?: number; last_lvl?: string;   // firmware v12.3+: battery when it was last connected
+  last?: number; last_lvl?: string;   // firmware battery when it was last connected
 }
 interface Status {
   state: string;
@@ -32,7 +32,8 @@ interface Settings {
 }
 interface Temps { gpu: number | null; cpu: number | null; watt: number | null; front: number | null; back: number | null }
 // step: "" = nothing to do, busy (phase 0-3, see PHASES), ready = the Pico finishes at the next shutdown, done, error; text in words
-interface Update { version: string; latest: string; available: boolean; step: string; text: string; percent: number | null; phase: number | null }
+interface Update { version: string; latest: string; available: boolean; step: string; text: string; percent: number | null; phase: number | null;
+  channel?: string; source?: string }
 interface Fan { name: string; rpm: number }
 interface State { fans?: Fan[]; update?: Update | null; error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
 
@@ -40,6 +41,8 @@ const getState = callable<[with_settings: boolean], State>("get_state");
 const setSetting = callable<[key: string, value: number], boolean>("set_setting");
 const updateStart = callable<[], string>("update_start");
 const updateLook = callable<[], { ok: boolean; text: string }>("update_look");
+const setChannel = callable<[channel: string], boolean>("set_channel");
+const CHANNELS = [{ data: "release", label: "Stable (releases)" }, { data: "dev", label: "Testing (dev branch)" }];
 const action = callable<[name: string], boolean>("action");
 
 interface Test { state?: string; ok?: boolean; seq?: number; ssid?: string; msg?: string; ip?: string; inet?: string; reach?: string; fresh?: boolean }
@@ -447,8 +450,19 @@ function Content() {
           <DropdownItem icon={<FaVolumeUp />} label="Beeps" layout="below" rgOptions={options(SOUND)} selectedOption={cfg.sound}
             onChange={async (o) => { await change("sound", o.data); if (o.data !== 2) action("beep"); }} />
         </PanelSectionRow>}
+        {s.update && <PanelSectionRow>
+          <DropdownItem icon={<FaDownload />} label="Updates" layout="below" rgOptions={CHANNELS} selectedOption={s.update.channel ?? "release"}
+            description={s.update.channel === "dev" ? "Every change on the dev branch. For testing, may have bugs." : undefined}
+            onChange={async (o) => {
+              let ok = false;
+              try { ok = await setChannel(o.data); } catch (e) { /* said below */ }
+              toaster.toast({ title: "BC-250", body: !ok ? "Not saved. Try again." : o.data === "dev"
+                ? "Testing: the Update button now follows the dev branch." : "Stable: back to releases from the next release on." });
+            }} />
+        </PanelSectionRow>}
         <CheckUpdates />
-        <PanelSectionRow><div style={{ textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" }}>Pico {st.version}</div></PanelSectionRow>
+        <PanelSectionRow><div style={{ textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" }}>
+          Pico {st.version}{s.update?.channel === "dev" && s.update.source ? ` · dev ${s.update.source}` : ""}</div></PanelSectionRow>
       </PanelSection>
     </>
   );

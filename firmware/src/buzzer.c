@@ -19,7 +19,7 @@ typedef struct {
     uint8_t vol;
 } step_t;
 
-// Power on (v12.0.3): one clean beep at constant volume (E7). Replaces the v12.0.2 chime: fading with the pulse
+// Power on: one clean beep at constant volume (E7). A chime sounded odd: fading with the pulse
 // width also changed the timbre, which sounded odd on the piezo.
 static const step_t s_power_on[] = {{2637, 250}};
 static const step_t s_shutdown[] = {{3400, 45}, {2700, 45}, {2000, 70}};
@@ -57,7 +57,7 @@ static uint32_t step_end;
 
 static inline uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
 
-// v12.0.2: phase-correct PWM. Channel A (GP18) pulses around the start of each period. With BUZZER_PIN_B, channel B
+// phase-correct PWM. Channel A (GP18) pulses around the start of each period. With BUZZER_PIN_B, channel B
 // (GP19, same slice) is inverted and pulses around the middle: a piezo wired between GP18 and GP19 then sees
 // +3.3 V and -3.3 V in turn (6.6 V peak to peak, about twice as loud) instead of 0 / 3.3 V. With the piezo's
 // other leg on GND, GP19 just toggles with nothing on it.

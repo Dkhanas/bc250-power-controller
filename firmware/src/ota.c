@@ -26,27 +26,26 @@
 // Present in every firmware that can take web updates: an uploaded file without it is refused, so an update can
 // never install a firmware that can't be updated the same way again.
 static const char ota_marker[] = "BC250-POWER-WEB-UPDATE-1";
-// v12.6: a firmware with this in it leaves the console on when the Pico restarts into it (main.c, KEEP_MARK)
+// a firmware with this in it leaves the console on when the Pico restarts into it (main.c, KEEP_MARK)
 static const char live_marker[] = "BC250-POWER-KEEPS-CONSOLE-ON-1";
 
-// Update state across the restart. v12.6: in POWMAN scratch 0 (main.c uses 1-2), cleared only by a power cut. Up to v12.5 it was
-// in watchdog scratch 3, which the bootrom overwrites on its way into an update: every page update was taken for a USB
-// install and kept without its trial.
+// Update state across the restart: in POWMAN scratch 0 (main.c uses 1-3), cleared only by a power cut. Not in watchdog scratch:
+// the bootrom overwrites that on its way into an update.
 #define OTA_MARK             powman_hw->scratch[0]
 #define OTA_PENDING_MAGIC    0x0DA70001u   // restarting into an update
 #define OTA_TRIAL_MAGIC      0x0DA70002u   // the update is running, not kept yet
 #define OTA_SLOTS_MAGIC      0x0DA70003u   // the two firmware slots were just set up (ota_setup_slots)
-#define OTA_ROLLBACK_MAGIC   0x0DA70004u   // v11: restarting into the previous firmware ("go back")
+#define OTA_ROLLBACK_MAGIC   0x0DA70004u   // restarting into the previous firmware ("go back")
 
 static int8_t boot_part = -1;    // partition (slot) we booted from: 0 = A, 1 = B, -1 = no partition table
 static bool trial;               // bootrom: this firmware is on trial (buy pending)
 static bool usb_install;         // ... but it was copied over USB, not sent from the page: keep it at once
 static bool just_updated;
-static char staged[16];          // v12.6: version of the firmware waiting in the other slot, "" = none
+static char staged[16];          // version of the firmware waiting in the other slot, "" = none
 static char msg[120];            // result of the last update, shown on the page
-// v11: the firmware in the other slot (the one from before the last update), see "go back" at the end
+// the firmware in the other slot (the one from before the last update), see "go back" at the end
 static struct {
-    bool checked, ok, trial, ha;
+    bool checked, ok, trial;
     uint16_t major, minor;
     uint32_t off, size;
 } prev;
@@ -157,7 +156,7 @@ static void keep_this_slot(void) {
     printf("bc250: update: slot %c has an equal or newer version number - clearing it so %s stays\n", slot_name(pick),
            BC250_FW_VERSION);
     flash_erase(off, FLASH_SECTOR_SIZE);
-    prev.checked = false;   // v11: the other slot changed
+    prev.checked = false;   // the other slot changed
 }
 
 void ota_task(uint32_t t, bool bt_ready) {
@@ -225,7 +224,7 @@ int ota_begin(uint32_t len, char* err, int en) {
                                          "Flash it), after that updates work from here."), -1;
     if (trial) return snprintf(err, (size_t)en, "the last update is still starting - try again in a minute"), -1;
     memset(&up, 0, sizeof(up));
-    staged[0] = 0;   // v12.6: it is overwritten now
+    staged[0] = 0;   // it is overwritten now
     prev.checked = false;
     resident_partition_t part;
     rom_flash_flush_cache();
@@ -326,7 +325,7 @@ int ota_end(char* m, int mn) {
     if (!up.nblocks) return up_fail(m, mn, "this .uf2 isn't for the Pico 2 W (RP2350, Arm)");
     if (up.done != up.nblocks) return up_fail(m, mn, "the file is incomplete");
     if (!up.marker)
-        return up_fail(m, mn, "this isn't BC-250 power controller firmware with web update (v9 or newer)");
+        return up_fail(m, mn, "this isn't BC-250 power controller firmware");
     up.active = false;
     printf("bc250: update: %lu blocks written to slot %c\n", (unsigned long)up.done,
            slot_name(1 - boot_part));
@@ -347,7 +346,7 @@ bool ota_staged(void) { return staged[0] != 0; }
 void ota_reboot(void) {
     OTA_MARK = OTA_PENDING_MAGIC;
     stdio_flush();
-    app_before_restart();   // v12.6: a running console stays on
+    app_before_restart();   // a running console stays on
     rom_reboot(REBOOT2_FLAG_REBOOT_TYPE_FLASH_UPDATE, 100, XIP_BASE + up.part_off, 0);
     while (true) tight_loop_contents();
 }
@@ -360,13 +359,13 @@ int ota_status_json(char* b, int n) {
                                    "\"msg\":\"%s\",",
                      BC250_FW_VERSION, staged, slot_name(boot_part), boot_part >= 0 ? "true" : "false", trial ? "true" : "false",
                      up.active ? "true" : "false", msg);
-    if (k > 0 && k < n - 1) k += ota_prev_json(b + k, n - k);   // v11
+    if (k > 0 && k < n - 1) k += ota_prev_json(b + k, n - k);
     if (k > 0 && k < n - 1) k += snprintf(b + k, (size_t)(n - k), "}");
     return k;
 }
 
-// ================================================================== one-time: set up the two slots (v9)
-// A firmware copied over USB onto a Pico without slots lands at the start of flash (like v8). On its first start it
+// ================================================================== one-time: set up the two slots
+// A firmware copied over USB onto a Pico without slots lands at the start of flash. On its first start it
 // copies itself into slot B, checks the copy, then writes the partition table over the start of flash and restarts:
 // the Pico then runs from slot B, with A free for the next update. Settings / pairing keys (end of flash) stay.
 // Only the last step (about 50 ms) can't be undone; power lost during it = copy the firmware over USB again.
@@ -455,7 +454,7 @@ void ota_setup_slots(void) {
     write_pt_and_restart();
 }
 
-// ================================================================== v11: go back to the previous firmware
+// ================================================================== go back to the previous firmware
 // After an update the other slot still holds the firmware from before it (until the next update overwrites it).
 // Going back: check that image (BC-250 firmware with web update, RP2350 Arm, kept = not on trial), then erase the
 // first sector of the running slot - the bootrom finds no image there any more - and restart into the other slot.
@@ -485,9 +484,8 @@ static void prev_scan(void) {
     for (int i = 0; i < words; i++)
         if (w[i] == PICOBIN_BLOCK_MARKER_START) { at = i; break; }
     if (at < 0) return;   // empty / erased slot
-    // v12.1.1: follow the block loop and judge by its LAST image block, as the bootrom does. Our images have two: one
+    // follow the block loop and judge by its LAST image block, as the bootrom does. Our images have two: one
     // at the start and the hashed one at the end. Only the last one's trial flag is cleared when a firmware is kept;
-    // up to v12.1.0 the first one was read here, so "go back" always said "never started properly".
     bool exe = false, ver = false;
     const int total = (int)(prev.size / 4);
     int b = at;
@@ -535,19 +533,14 @@ static void prev_scan(void) {
         if (b == at) break;   // back at the first block: done
     }
     if (!exe || !ver || !find_in(s, prev.size, ota_marker)) return;
-    char ha[24];   // built at run time, so this firmware's own text doesn't contain it
-    snprintf(ha, sizeof(ha), "%s/%s/", "homeassistant", "switch");
-    prev.ha = prev.major < 12 && find_in(s, prev.size, ha);   // v12+: one file, Home Assistant always built in
     prev.ok = true;
 }
 
 static int prev_name(char* b, int n) {
     if (!prev.checked) prev_scan();
     if (!prev.ok) return snprintf(b, (size_t)n, "%s", "");
-    if (prev.major >= 12)   // v12.0.0+: image minor = MINOR * 100 + PATCH (CMakeLists.txt)
-        return snprintf(b, (size_t)n, "v%u.%u.%u", prev.major, prev.minor / 100u, prev.minor % 100u);
-    return prev.minor ? snprintf(b, (size_t)n, "v%u.%u%s", prev.major, prev.minor, prev.ha ? "-ha" : "")
-                      : snprintf(b, (size_t)n, "v%u%s", prev.major, prev.ha ? "-ha" : "");
+    // image minor = MINOR * 100 + PATCH (CMakeLists.txt)
+    return snprintf(b, (size_t)n, "v%u.%u.%u", prev.major, prev.minor / 100u, prev.minor % 100u);
 }
 
 int ota_prev_json(char* b, int n) {

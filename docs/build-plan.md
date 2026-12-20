@@ -39,8 +39,7 @@ Do **not** connect RUN, VREF, 3V3, 3V3_EN, **VBUS (pin 40)**: 5VSB on VBUS back-
 
 ## ATX 24-pin (Molex Mini-Fit Jr 5566-24A2)
 Used pins: **9** 5VSB (purple), **10** +12V (yellow), **15** GND (black), **16** PS_ON (green).
-With the latch facing the wall, pin 1 is at the FRONT end and the two rows are 5.5 mm apart (measured on a built v8 board;
-PCB v10 / v11 had it mirrored – don't use them).
+With the latch facing the wall, pin 1 is at the FRONT end and the two rows are 5.5 mm apart (measured with the real PSU cable).
 Before first power-up, plug the PSU cable in (PSU off) and check each wire colour sits on the right pad;
 with the PSU on mains, pad 9 must read +5 V to GND.
 

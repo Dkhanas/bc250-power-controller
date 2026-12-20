@@ -10,7 +10,7 @@
 extern volatile uint32_t bt_ev_connected;      // a controller became ready
 extern volatile uint32_t bt_ev_system_button;  // PS / Xbox / Home button pressed
 extern volatile uint32_t bt_ev_activity;       // any button pressed
-extern volatile uint32_t bt_ev_input;          // v11: button pressed or stick / trigger moved (auto-off)
+extern volatile uint32_t bt_ev_input;          // button pressed or stick / trigger moved (auto-off)
 
 void bt_bridge_start(void);            // once, after cyw43_arch_init()
 void bt_disconnect_all(void);          // drop every controller (they go to sleep)
@@ -18,41 +18,41 @@ void bt_rumble(uint8_t slot, uint8_t strong, uint8_t weak);   // Xbox 360 mode r
 void bt_native_task(uint32_t now_ms);  // feature-report fetching + USB -> controller output reports
 
 // Bluetooth health check: pings the radio with a harmless HCI command every BT_HEALTH_PERIOD_MS.
-// v5: on trouble it first restarts only Bluetooth (radio chip reset + stack re-init), which keeps
+// on trouble it first restarts only Bluetooth (radio chip reset + stack re-init), which keeps
 // the board running. Returns false only if that keeps failing.
 bool bt_health_task(uint32_t now_ms);
 void bt_health_status(uint32_t now_ms, char* buf, int len);   // one-line summary for the log
-typedef struct {            // v11: the same, for the web status page
+typedef struct {            // the same, for the web status page
     bool ready;             // stack up and working
     uint32_t last_ok_s;     // seconds since the radio last answered the health check (0 = never/now)
     uint32_t conn_try, conn_fail;
     uint32_t repairs_ok, repairs;   // Bluetooth-only restarts that helped / all
     uint32_t keys_restored;
-    uint32_t link_us;       // v12.6: how often a Bluetooth LE controller (Xbox) sends, in us, 0 = none connected
+    uint32_t link_us;       // how often a Bluetooth LE controller (Xbox) sends, in us, 0 = none connected
     bool gave_up;           // repairs didn't help: Pico restarts after the next power-off
 } bt_health_t;
 void bt_health_info(uint32_t now_ms, bt_health_t* h);
 bool bt_restarting(void);      // Bluetooth restart in progress (don't touch the CYW43 chip)
-bool bt_stack_ready(void);     // Bluetooth stack up and working (v9: a new firmware is kept only then)
-void bt_radio_task(uint32_t now_ms);   // v12: search for new controllers only while pairing (frees the radio for Wi-Fi)
+bool bt_stack_ready(void);     // Bluetooth stack up and working (a new firmware is kept only then)
+void bt_radio_task(uint32_t now_ms);   // search for new controllers only while pairing (frees the radio for Wi-Fi)
 
-// v7: pairing window. Outside it, controllers in pairing mode are ignored (bonded controllers
+// pairing window. Outside it, controllers in pairing mode are ignored (bonded controllers
 // still reconnect). Closes after PAIRING_WINDOW_MS or as soon as a new controller is paired.
 void bt_pairing_start(void);
 bool bt_pairing_active(void);
 
-// v8: for the web page
+// for the web page
 typedef struct {
     char addr[18];     // "AA:BB:CC:DD:EE:FF"
     char name[24];
     bool connected;
-    char level[10];    // v11: Xbox: "full" / "medium" / "low" / "critical" ("" = battery is an exact %)
-    bool charging;     // v11: Xbox: charging
-    bool usb;          // v11: Xbox: powered by the cable
+    char level[10];    // Xbox: "full" / "medium" / "low" / "critical" ("" = battery is an exact %)
+    bool charging;     // Xbox: charging
+    bool usb;          // Xbox: powered by the cable
     int battery;       // %, -1 = unknown / not connected
-    int signal;        // v12.2: dBm, 0 = unknown (measured for Bluetooth LE controllers only, i.e. Xbox)
-    int last;          // v12.3: battery when it was last connected, %, -1 = unknown
-    char last_level[10];   // v12.3: same as a level (Xbox), "" = `last` is exact
+    int signal;        // dBm, 0 = unknown (measured for Bluetooth LE controllers only, i.e. Xbox)
+    int last;          // battery when it was last connected, %, -1 = unknown
+    char last_level[10];   // same as a level (Xbox), "" = `last` is exact
 } bt_ctrl_info_t;
 int bt_controllers(bt_ctrl_info_t* out, int max);   // controllers paired with the Pico
 bool bt_forget(const char* addr);                   // unpair one ("AA:BB:..."); false if unknown

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the firmware with the pinned library versions from deps.env.
-#   bash firmware/build.sh   -> firmware/build/bc250_power.uf2   (v12: one file, Home Assistant built in)
+#   bash firmware/build.sh   -> firmware/build/bc250_power.uf2   (GitHub builds it the same way, see .github/workflows/firmware.yml)
 # Needs: git, cmake, ninja, gcc-arm-none-eabi (+ newlib). Libraries are downloaded once into firmware/.deps/.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -30,7 +30,8 @@ bt="$(git -C "$deps/bluepad32/external/btstack" rev-parse HEAD)"
 [ "$bt" = "$BTSTACK_COMMIT" ] || { echo "BTstack is $bt, want $BTSTACK_COMMIT"; exit 1; }
 
 export PICO_SDK_PATH="$deps/pico-sdk"
-cmake -S "$here" -B "$here/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLUEPAD32_ROOT="$deps/bluepad32"
+cmake -S "$here" -B "$here/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLUEPAD32_ROOT="$deps/bluepad32" \
+    -DBC250_FW_SUFFIX="${BC250_FW_SUFFIX:-}"   # -dev for test builds
 ninja -C "$here/build"
 echo
 echo "Firmware: $here/build/bc250_power.uf2"

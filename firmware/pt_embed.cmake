@@ -1,4 +1,4 @@
-# v9: turns bc250_partition_table.uf2 into a C header, so the firmware can set up its two slots by itself when it
+# turns bc250_partition_table.uf2 into a C header, so the firmware can set up its two slots by itself when it
 # was copied onto a Pico without them (see ota_setup_slots() in src/ota.c).
 # Run by the build: cmake -DUF2=<partition table uf2> -DJSON=<partition_table.json> -DOUT=<header> -P pt_embed.cmake
 file(READ ${UF2} hex HEX)

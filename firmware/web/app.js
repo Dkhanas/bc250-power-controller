@@ -2,7 +2,7 @@
 function pin() { try { return localStorage.getItem('pin') || ''; } catch (e) { return ''; } }
 function setPin(p) { try { p ? localStorage.setItem('pin', p) : localStorage.removeItem('pin'); } catch (e) {} }
 
-// v12.6: console off = the Pico serves this page, console on = SteamOS does (the Pico's Wi-Fi is off then). An open page
+// console off = the Pico serves this page, console on = SteamOS does (the Pico's Wi-Fi is off then). An open page
 // goes on with whichever answers: base = its address ('' = where the page came from), hosts = both, told by /api/status.
 let base = '', hosts = [];
 try { hosts = JSON.parse(localStorage.getItem('hosts') || '[]'); } catch (e) {}
@@ -42,9 +42,9 @@ function post(path, form) {
   }
   return api(path, o);
 }
-// v12.5.2: GET with a time limit. Without it, requests sent while the Pico's Wi-Fi is off hang for minutes and use up the
+// GET with a time limit. Without it, requests sent while the Pico's Wi-Fi is off hang for minutes and use up the
 // browser's connections, so the page stayed "Not reachable" after the Pico was back, until it was reloaded.
-// v12.6: no answer within 1.2 s (or an error): the other addresses are asked too, the first one to answer is used from then on.
+// no answer within 1.2 s (or an error): the other addresses are asked too, the first one to answer is used from then on.
 function getJson(path, ms) {
   const list = bases(), ctls = [];
   return new Promise((ok, fail) => {
@@ -80,7 +80,7 @@ document.addEventListener('click', e => {
 function esc(s) { return String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
 function $(id) { return document.getElementById(id); }
 
-// ---- settings pages (v11: one page per section)
+// ---- settings pages (one page per section)
 async function loadSettings(msgId) {
   const r = await api('/api/settings');
   if (!r || !r.ok) { if (msgId) $(msgId).textContent = 'Could not load settings' + (r ? ' (' + r.status + ')' : ''); return null; }
@@ -109,7 +109,7 @@ function minutesText(m) {
   return m % 60 ? m + ' min' : (m / 60) + (m === 60 ? ' hour' : ' hours');
 }
 
-// ---- v11: unsaved changes - warn before leaving a page with edits that weren't saved
+// ---- unsaved changes - warn before leaving a page with edits that weren't saved
 let dirty = false;
 function trackDirty(ids) {
   ids.forEach(id => { const e = $(id); if (e) e.addEventListener('input', () => { dirty = true; }); });
@@ -141,7 +141,7 @@ function duration(s) {
   return d ? d + ' d ' + h + ' h' : h ? h + ' h ' + m + ' min' : m ? m + ' min' : s + ' s';
 }
 
-// v12.3: theme button in the top right corner of every page. v12.6: opens a list: System (follows the phone), Light, Dark.
+// theme button in the top right corner of every page. opens a list: System (follows the phone), Light, Dark.
 // Kept in this browser (read in each <head>); nothing saved = System.
 (function () {
   const root = document.documentElement;

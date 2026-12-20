@@ -12,7 +12,7 @@ J2,Pin header,1x1 male goldpin,1,both,elektronika-plus,BC-250 TPM header pin 9
 J4,Pin header,1x2 male goldpin,1,both,elektronika-plus,To BC-250 J4003: tach / PWM (second fan)
 J3,Fan header,1x4 male goldpin (or 4-pin fan header),1,both,elektronika-plus,Second fan: PWM / tach / 12V / GND
 ,Perfboard,70x90 mm double-sided,1,perfboard,kamami_pl,24 cols x 30 rows
-,PCB,57.5 x 72 mm 2-layer 1.6 mm (pcb/gerbers v12),1,pcb,JLCPCB / PCBWay / Aisler,Order with Gerbers v12 (or v9); never v10 / v11
+,PCB,57.5 x 72 mm 2-layer 1.6 mm (pcb/gerbers v1),1,pcb,JLCPCB / PCBWay / Aisler,Order with Gerbers v1
 ,Screws,M3 + washers,4,both,,Corner mounting on the case floor
 ,Push button,16 mm metal momentary with LED ring,1,both,,Case button: NO contact + LED
 ,Dupont wires,female-female / female-male,1 set,both,kamami_pl,To button / TPM / J4003 / fan

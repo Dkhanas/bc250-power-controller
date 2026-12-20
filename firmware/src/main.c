@@ -7,17 +7,17 @@
 //  Bluetooth controller connects / PS-Xbox-Home pressed while off -> PSU on
 //  Bluetooth controllers are passed to the BC-250 as wired Xbox 360 pads (rumble included)
 //  Button LED: off/standby, slow blink = starting, on = running, fast blink = shutting down
-//  v4: if Bluetooth stops answering (or every 6 h idle) the Pico restarts itself - PSU off only
-//  v5: Bluetooth trouble is first fixed by restarting only Bluetooth (board keeps running);
+//  if Bluetooth stops answering (or every 6 h idle) the Pico restarts itself - PSU off only
+//  Bluetooth trouble is first fixed by restarting only Bluetooth (board keeps running);
 //      event log readable on the BC-250 over USB serial (/dev/ttyACM0) while no controller is connected
-//  v6: pairing key guard - restores a controller's key when Bluepad32 deletes it after a failed reconnect
-//  v7: pairing window - new controllers only while open (v9: double-click the case button); otherwise
+//  pairing key guard - restores a controller's key when Bluepad32 deletes it after a failed reconnect
+//  pairing window - new controllers only while open (double-click the case button); otherwise
 //      controllers in pairing mode are ignored, so pairing one with a phone/PC isn't taken over
-//  v8: Wi-Fi - web page (http://bc250.local) and Home Assistant (MQTT); low-battery warning
-//  v9: Wi-Fi setup checks the network before saving it; firmware update from the web page (A/B, rollback);
+//  Wi-Fi - web page (http://bc250.local) and Home Assistant (MQTT); low-battery warning
+//  Wi-Fi setup checks the network before saving it; firmware update from the web page (A/B, rollback);
 //      pairing window by double click (was hold 2 s); Wi-Fi on at power-up / after a firmware install
-//  v11: turn off when not used - clean shutdown after N minutes without controller input (Settings page)
-//  v12: optional buzzer on GP18 (found by itself) - sounds for the button, pairing, auto-off warning;
+//  turn off when not used - clean shutdown after N minutes without controller input (Settings page)
+//  optional buzzer on GP18 (found by itself) - sounds for the button, pairing, auto-off warning;
 //       one firmware with Home Assistant built in (switched on in Settings)
 
 #include <stdio.h>
@@ -52,7 +52,7 @@ static state_t state = ST_OFF;
 static uint32_t state_since;
 static uint32_t psu_off_at;          // for BT wake cooldown
 static bool psu_was_ever_on;
-static uint32_t psu_on_at;           // v12.3: for "On for ..." on the web page
+static uint32_t psu_on_at;           // for "On for ..." on the web page
 
 // ------------------------------------------------------------------ helpers
 static inline uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time()); }
@@ -66,7 +66,7 @@ static void set_state(state_t s) {
     state_since = now_ms();
 }
 
-// v12.6: the Pico can restart while the console runs (firmware update, or the watchdog after a hang) without cutting its power.
+// the Pico can restart while the console runs (firmware update, or the watchdog after a hang) without cutting its power.
 // The RP2350 can latch a pin ("pad isolation"): it then keeps its level through any restart of the chip, only a power cut clears
 // it. While the console is on, PS_ON stays latched the whole time and KEEP_MARK tells the next start to leave it on.
 #define KEEP_MARK    powman_hw->scratch[1]   // survives every restart (watchdog scratch doesn't: the bootrom uses it)
@@ -122,13 +122,13 @@ static bool debounce(debounce_t* d, bool raw, uint32_t t, uint32_t ms) {
 }
 
 static debounce_t btn_db, tpm_db;
-static bool battery_low_any;   // v8: a connected controller is low (LED dip)
+static bool battery_low_any;   // a connected controller is low (LED dip)
 static uint32_t btn_down_at;
 static bool btn_long_fired;
 static uint32_t tpm_low_since;
 
 typedef enum { BTN_NONE, BTN_SHORT, BTN_LONG, BTN_PAIR, BTN_WIFI } btn_event_t;
-static uint32_t click_pending_at;   // v9: release time of a click waiting for a second one (0 = none)
+static uint32_t click_pending_at;   // release time of a click waiting for a second one (0 = none)
 
 static btn_event_t poll_button(uint32_t t) {
     bool pressed = !gpio_get(PIN_BUTTON);
@@ -140,10 +140,10 @@ static btn_event_t poll_button(uint32_t t) {
             uint32_t held = t - btn_down_at;
             bool had_click = click_pending_at != 0;
             click_pending_at = 0;
-            if (state == ST_OFF && held >= WIFI_HOLD_MS) return BTN_WIFI;   // v8: console off, 8 s: Wi-Fi on
+            if (state == ST_OFF && held >= WIFI_HOLD_MS) return BTN_WIFI;   // console off, 8 s: Wi-Fi on
             if (state != ST_OFF && held >= FORCE_OFF_WARN_MS) return BTN_NONE;   // let go just before force-off
             if (held < CLICK_MAX_MS) {
-                if (had_click) return BTN_PAIR;            // v9: second click in time = double click: pairing
+                if (had_click) return BTN_PAIR;            // second click in time = double click: pairing
                 click_pending_at = t ? t : 1;              // first click: wait for a second one
                 return BTN_NONE;
             }
@@ -237,7 +237,7 @@ static void led_task(uint32_t t) {
         level = ((t / LED_BLINK_STARTING_MS) & 1) ? 0 : LED_BRIGHTNESS_ON;
     else
         level = LED_BRIGHTNESS_ON;
-    // Low battery (v8): short dark blink every 3 s while the console is on
+    // Low battery: short dark blink every 3 s while the console is on
     if (state == ST_RUNNING && battery_low_any && (t % 3000) < 150) level = 0;
     // Pairing window: double blink (two short flashes every second)
     if (bt_pairing_active()) {
@@ -256,7 +256,7 @@ static void led_task(uint32_t t) {
 }
 
 // ------------------------------------------------------------------ power actions
-static bool os_ready;   // v12.5: the BC-250 said `ready` since it was switched on
+static bool os_ready;   // the BC-250 said `ready` since it was switched on
 
 static void power_on(const char* why) {
     printf("bc250: PSU on (%s)\n", why);
@@ -353,7 +353,7 @@ static void restart_pico(int reason) {
     watchdog_hw->scratch[0] = RESTART_MAGIC | (uint32_t)reason;
     watchdog_hw->scratch[1]++;                                  // restarts since power-on
     app_before_restart();
-    log_keep_flush();   // v11: keep the reason through the restart (and a later power cut)
+    log_keep_flush();   // keep the reason through the restart (and a later power cut)
     stdio_flush();
     watchdog_reboot(0, 0, 10);
     while (true) tight_loop_contents();
@@ -395,7 +395,7 @@ static void print_status(void) {
            state_name[state], psu_on, usb_allowed(), vbus_present, b);
 }
 
-// ------------------------------------------------------------------ v8: Wi-Fi requests, status, low battery
+// ------------------------------------------------------------------ Wi-Fi requests, status, low battery
 static volatile net_req_t net_req;   // set from lwIP callbacks / log port, handled in app_tick
 
 void app_request(net_req_t r) { net_req = r; }
@@ -406,7 +406,7 @@ static int battery_pct(uint8_t b) {   // Bluepad32: 1 = empty .. 255 = full, 0 =
     return p > 100 ? 100 : p;
 }
 
-// ------------------------------------------------------------------ v11: turn off when not used
+// ------------------------------------------------------------------ turn off when not used
 // Counts while the console is RUNNING and the setting isn't 0. Any use restarts the count. AUTO_OFF_WARN_MS before
 // the end, connected controllers rumble. At the end: clean shutdown (power key), as a short case-button press.
 // If SteamOS ignores the key, STOPPING falls back to RUNNING after SHUTDOWN_WAIT_MS and the count starts over.
@@ -416,12 +416,12 @@ static volatile bool ext_used;   // web page used / `busy` from the BC-250 (SSH 
 
 void app_note_use(void) { ext_used = true; }
 
-// v12.6: the Pico restarts in a moment: let the controllers go properly (they come back with their middle button)
+// the Pico restarts in a moment: let the controllers go properly (they come back with their middle button)
 void app_restart_soon(void) {
     if (cyw43_ok) bt_disconnect_all();
 }
 
-// v12.5: `ready` from the BC-250: it has started, Steam shows on the TV. Sent a few times, only the first one counts.
+// `ready` from the BC-250: it has started, Steam shows on the TV. Sent a few times, only the first one counts.
 void app_note_ready(void) {
     if (os_ready || !psu_on) return;
     os_ready = true;
@@ -462,7 +462,7 @@ static void auto_off_task(uint32_t t, bool used) {
                (unsigned long)(idle / 60000), (unsigned long)((lim - idle) / 1000));
         for (int i = 0; i < MAX_PADS; i++)
             if (pads[i].used) bt_rumble((uint8_t)i, 255, 255);   // warning buzz; it stops by itself
-        buzzer_play(SND_AUTO_OFF_WARN);   // v12
+        buzzer_play(SND_AUTO_OFF_WARN);
         net_notify_change();
     }
     if (idle >= lim) {
@@ -555,7 +555,7 @@ static void battery_task(uint32_t t) {
     battery_low_any = any;
 }
 
-// ------------------------------------------------------------------ v12: sounds that aren't a direct button result
+// ------------------------------------------------------------------ sounds that aren't a direct button result
 // Pairing: window opened (button, page, Home Assistant, log port), then paired / time up.
 static void pairing_sounds(void) {
     static bool started, was_active;
@@ -612,9 +612,9 @@ static void app_tick(uint32_t t) {
 
     bool ext = ext_used;
     ext_used = false;
-    auto_off_task(t, ev_input || ev_conn || ev_sys || ext || btn != BTN_NONE || (btn_db.stable && !btn_long_fired));   // v11
+    auto_off_task(t, ev_input || ev_conn || ev_sys || ext || btn != BTN_NONE || (btn_db.stable && !btn_long_fired));
 
-    // v12.6: held longer than a click = it will shut down or be forced off: Wi-Fi on now, so the page is there in time
+    // held longer than a click = it will shut down or be forced off: Wi-Fi on now, so the page is there in time
     if (cyw43_ok && state != ST_OFF && btn_db.stable && !btn_long_fired && t - btn_down_at >= CLICK_MAX_MS) net_prepare();
 
     // Hold 5 s: force off, whatever is happening
@@ -623,13 +623,13 @@ static void app_tick(uint32_t t) {
         power_off("button held");
         return;
     }
-    // Double click: open the pairing window (v9; v7-v8: hold 2 s)
+    // Double click: open the pairing window
     if (btn == BTN_PAIR) {
         if (cyw43_ok) bt_pairing_start();   // the "window open" sound comes from pairing_sounds()
         else buzzer_play(SND_IGNORED);
         return;
     }
-    // Console off, hold 8 s and release: Wi-Fi on (v8, every Wi-Fi mode)
+    // Console off, hold 8 s and release: Wi-Fi on
     if (btn == BTN_WIFI) {
         if (cyw43_ok) {
             net_wifi_request();   // the beep already came at 8 s, while holding (wifi_hold_cue)
@@ -723,13 +723,13 @@ static void app_tick(uint32_t t) {
 
     power_key_task(t);
     led_task(t);
-    force_off_ticks(t);   // v12
+    force_off_ticks(t);
     wifi_hold_cue(t);
     if (cyw43_ok) pairing_sounds();
     buzzer_task(t);
 
     // Bluetooth health + self-repair (Bluepad32/BTstack calls need the lock, so it runs here)
-    if (cyw43_ok) bt_radio_task(t);   // v12: search for new controllers only while pairing
+    if (cyw43_ok) bt_radio_task(t);   // search for new controllers only while pairing
     if (cyw43_ok && !bt_health_task(t) && !bt_dead) {
         bt_dead = true;
         printf("bc250: Bluetooth restarts did not help - Pico will restart %s\n",
@@ -740,7 +740,7 @@ static void app_tick(uint32_t t) {
         print_status();
     }
     log_task();   // USB serial log port
-    log_keep_task(t);   // v11: important lines -> flash (rate-limited)
+    log_keep_task(t);   // important lines -> flash (rate-limited)
     if (cyw43_ok) {
         net_requests();
         battery_task(t);
@@ -791,9 +791,9 @@ int main(void) {
         watchdog_hw->scratch[2] = 0;
     }
     watchdog_hw->scratch[0] = 0;
-    buzzer_init();   // v12: is a buzzer connected to GP18? (a few ms)
-    ota_boot_init();   // v9: which firmware slot, update on trial?
-    ota_setup_slots();   // v9: first start without slots (copied over USB): set them up once, restarts
+    buzzer_init();   // is a buzzer connected to GP18? (a few ms)
+    ota_boot_init();   // which firmware slot, update on trial?
+    ota_setup_slots();   // first start without slots (copied over USB): set them up once, restarts
 
     usb_device_init();
     tusb_init();
@@ -806,9 +806,9 @@ int main(void) {
         bt_bridge_start();
         ctx = cyw43_arch_async_context();
         cyw43_ok = true;
-        settings_load();   // v8: Wi-Fi / MQTT settings from flash
+        settings_load();   // Wi-Fi / MQTT settings from flash
         net_init();
-        // v9: Wi-Fi on for WIFI_REQUEST_MS (as after holding the case button 8 s) when the Pico
+        // Wi-Fi on for WIFI_REQUEST_MS (as after holding the case button 8 s) when the Pico
         //  - gets power (5 V standby switched on / PSU plugged in): page reachable, or BC250-setup on a fresh Pico,
         //    without the 8 s hold - except in the "Never" mode,
         //  - runs a freshly installed firmware (USB or page), or went back after a failed update: shows the result.
@@ -849,13 +849,13 @@ int main(void) {
         restart_task(t);
         if (ctx) async_context_acquire_lock_blocking(ctx);
         bool trial = ota_trial();
-        ota_task(t, cyw43_ok && bt_stack_ready());   // v9: keep a new firmware once it runs properly
-        if (trial && !ota_trial()) wd_armed = false;   // v12.6: the bootrom switched the watchdog off while keeping it
+        ota_task(t, cyw43_ok && bt_stack_ready());   // keep a new firmware once it runs properly
+        if (trial && !ota_trial()) wd_armed = false;   // the bootrom switched the watchdog off while keeping it
         if (psu_on) KEEP_ON_S = (t - psu_on_at) / 1000;   // for a restart
         if (ctx) async_context_release_lock(ctx);
 
-        // Watchdog: if anything hangs, the Pico restarts by itself. v12.6: also while the console is on (the latched pin keeps it
-        // on, controllers come back after ~20 s); up to v12.5 only while it was off. Longer limit then.
+        // Watchdog: if anything hangs, the Pico restarts by itself. also while the console is on (the latched pin keeps it
+        // on, controllers come back after ~20 s). Longer limit then.
         uint32_t wd_ms = psu_on ? WATCHDOG_ON_MS : WATCHDOG_OFF_MS;
         static uint32_t wd_set;
         if (!wd_armed || wd_set != wd_ms) { watchdog_enable(wd_ms, true); wd_armed = true; wd_set = wd_ms; }
