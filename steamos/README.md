@@ -23,6 +23,7 @@ touch it. So it's a one-time step; run the same command again to update it.
 | **Faster startup** (SteamOS only) | Saves about 3 s. Skips `systemd-udev-settle` (the toolkit's CU service pulls it in and it held up the boot for ~6 s) and lets the GPU governor wait for the GPU instead of crashing and retrying after 5 s. | `systemd-udev-settle` masked, `/etc/systemd/system/cyan-skillfish-governor-smu.service.d/bc250-boot.conf` |
 | **Boot logo without the long black screen** (SteamOS only) | Keeps the boot logo until the GPU drives the screen, plus 4 s for the TV to sync, so Steam's startup movie plays from the start with sound. Game Mode starts about 4 s later, so it uses up what "Faster startup" saves. One ~4 s black moment stays while the TV syncs. Change `sleep 4` in the file for a faster TV. | `/etc/systemd/system/bc250-splash-hold.service` |
 | **Game Mode start limit** (SteamOS only) | SteamOS kills and restarts Game Mode if it isn't up in 5 s, which can happen after a long time off and looks like a restart. Now 30 s. | `/etc/systemd/user/gamescope-session.service.d/bc250-timeout.conf` |
+| **TV turns on with the console** (SteamOS only) | Wakes the TV over HDMI-CEC once SteamOS has started. Needs an active DP->HDMI adapter that passes CEC (`ls /dev/cec*` shows one) and CEC switched on in the TV (Sony: Bravia Sync). Without such an adapter it does nothing. Log: `journalctl --user -b -u bc250-tv-wake`. | `/etc/systemd/user/bc250-tv-wake.service` |
 
 ## Which systems
 `install.sh` works out the system by itself; the command is the same everywhere. It needs systemd and Python 3.
@@ -31,6 +32,7 @@ touch it. So it's a one-time step; run the same command again to update it.
 |---|---|---|
 | Case button, log port, `bc250`, SSH keep-awake, monitor, Decky plugin | yes | yes |
 | Faster startup, boot logo hold | yes | no: they fix SteamOS boot problems |
+| TV turns on with the console | yes | no: it uses SteamOS' own CEC service |
 | `bc250-steamos-setup.sh` (below) | yes | no: use your distro's BC-250 guide for the GPU governor and drivers |
 
 Only SteamOS has been tested on a real BC-250 so far. The folder is called `steamos` so that old links keep working.

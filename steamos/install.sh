@@ -27,6 +27,8 @@
 #      /etc/systemd/system/bc250-splash-hold.service
 #      Game Mode gets 30 s to start instead of 5 s (after a long time off it can be slower, then SteamOS kills and
 #      restarts it: looks like a console restart):  /etc/systemd/user/gamescope-session.service.d/bc250-timeout.conf
+#      TV turns on with the console over HDMI-CEC (needs a DP->HDMI adapter that passes CEC; without one it does nothing):
+#      /etc/systemd/user/bc250-tv-wake.service
 #   7. Decky plugin "BC-250" (only if Decky Loader is installed): the Pico's settings in Game Mode's "..." menu:
 #      ~/homebrew/plugins/bc250
 set -e
@@ -56,6 +58,8 @@ GOV_DROPIN_DIR=/etc/systemd/system/cyan-skillfish-governor-smu.service.d
 GOV_DROPIN="$GOV_DROPIN_DIR/bc250-boot.conf"
 SPLASH_UNIT=/etc/systemd/system/bc250-splash-hold.service
 GAMESCOPE_DROPIN=/etc/systemd/user/gamescope-session.service.d/bc250-timeout.conf
+TV_UNIT=/etc/systemd/user/bc250-tv-wake.service
+OLD_TV_UNIT=tv-wake.service   # the same service made by hand in the home folder, replaced
 OLD_THERMAL_UNIT=bc250-thermal-log.service   # older per-user thermal logger, replaced by the monitor
 BASHRC="$USER_HOME/.bashrc"
 CMD_LINK=/usr/local/bin/bc250   # not on SteamOS: /usr is read-only there
@@ -117,6 +121,13 @@ do_check() {
         else bad "boot logo hold not set (re-run the installer)"; fi
         if [ -f "$GAMESCOPE_DROPIN" ]; then ok "Game Mode gets 30 s to start (SteamOS: 5 s)"
         else bad "Game Mode start time limit not set (re-run the installer)"; fi
+        if ! systemctl --global is-enabled --quiet bc250-tv-wake.service 2>/dev/null; then
+            bad "TV wake not set (re-run the installer)"
+        elif compgen -G "/dev/cec*" >/dev/null; then
+            ok "TV turns on with the console (HDMI-CEC)"
+        else
+            info "TV wake set, but no HDMI-CEC here: the DP->HDMI adapter doesn't pass it, or isn't connected"
+        fi
     fi
     if [ ! -d "$DECKY_PLUGINS" ]; then
         info "Decky Loader not installed, so no BC-250 panel in Game Mode (optional)"
@@ -133,6 +144,8 @@ do_remove() {
     systemctl disable --now bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1 || true
     if is_steamos; then systemctl unmask "$SETTLE" >/dev/null 2>&1 || true; fi
     systemctl disable bc250-splash-hold >/dev/null 2>&1 || true
+    systemctl --global disable bc250-tv-wake.service >/dev/null 2>&1 || true
+    rm -f "$TV_UNIT"
     rm -f "$SPLASH_UNIT" "$GAMESCOPE_DROPIN"; rmdir "$(dirname "$GAMESCOPE_DROPIN")" 2>/dev/null || true
     rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
     rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" "$OLD_SUSPEND_DROPIN" /etc/bc250-busy.sh \
@@ -223,6 +236,24 @@ EOF
     # 11 s and started it again.
     mkdir -p "$(dirname "$GAMESCOPE_DROPIN")"
     printf '# BC-250: installed by steamos/install.sh. SteamOS allows only 5 s.\n[Service]\nTimeoutStartSec=30\n' > "$GAMESCOPE_DROPIN"
+    # TV on with the console: ask SteamOS' CEC service (cecd, on the user's bus) to wake it, once per start. Tries for
+    # 1 min, as the adapter and cecd can come up later. No /dev/cec* = the adapter doesn't pass CEC: nothing to do.
+    # Type=simple, so nothing waits for it.
+    cat > "$TV_UNIT" <<'EOF'
+[Unit]
+Description=BC-250: turn the TV on over HDMI-CEC
+ConditionUser=!@system
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/bash -c 'for _ in {1..30}; do if compgen -G "/dev/cec*" >/dev/null; then busctl --user call com.steampowered.CecDaemon1 /com/steampowered/CecDaemon1/Daemon com.steampowered.CecDaemon1.Daemon1 Wake && echo "TV wake sent" && exit 0; fi; sleep 2; done; compgen -G "/dev/cec*" >/dev/null && exit 1; echo "no HDMI-CEC adapter"; exit 0'
+
+[Install]
+WantedBy=default.target
+EOF
+    systemctl --global enable bc250-tv-wake.service >/dev/null 2>&1 || true   # enable only: it runs at the next start
+    rm -f "$USER_HOME/.config/systemd/user/$OLD_TV_UNIT" \
+          "$USER_HOME/.config/systemd/user/default.target.wants/$OLD_TV_UNIT"
 }
 
 # ------------------------------------------------------------------ install
