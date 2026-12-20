@@ -104,7 +104,7 @@ stage_preview() {
   if kernel_ok; then ok "Kernel $(uname -r) already 7.2.x"; mark_done preview; return; fi
   sudo steamos-select-branch preview
   sudo steamos-update || true
-  warn "Reboot now, then run this script again. After reboot uname -r must show neptune-72."
+  warn "Restart now. Then: Switch to Desktop, double-click BC-250 Setup (or run this script again)."
   ask "Reboot now?" && sudo reboot
   exit 0
 }

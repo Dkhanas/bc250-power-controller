@@ -61,6 +61,8 @@ per-version "vN changes" section).
   Adding a web file means adding it to **both** `WEB_FILES` in `firmware/CMakeLists.txt` **and** `FILES` in
   `web/embed.cmake`. Pages are served by `net.c`; keep them small (served from flash through a limited lwIP send buffer).
 - **Buzzer:** `buzzer.c` – auto-detects a piezo on GP18 (optional second leg GP19), tone sequencer, named sounds.
+- **Restarting the Pico:** always through `app_before_restart()` (`main.c`), which latches PS_ON if the console is on (v12.6). Marks that
+  must survive a restart go into POWMAN scratch (0 = `ota.c`, 1-2 = `main.c`), not watchdog scratch 2-7: the bootrom uses those.
 - stdio goes only into the RAM log (`log.c`), never to a UART: blocking output there delayed controllers (v12.6).
 
 ## Other parts
@@ -75,6 +77,10 @@ per-version "vN changes" section).
 - `steamos/bc250-page.py` (service `bc250-page`, v12.6) serves the phone page while the console is on and is the **only reader of
   `/dev/bc250`**: it forwards requests with the `@ID http ...` protocol of `net_usb_http()`, sends `page ADDRESS` every 4 s, answers
   mDNS for `bc250.local` while the Pico's Wi-Fi is off, and hands the page over at shutdown. `bc250-wifi-read.py` is its root helper.
+- `steamos/setup.sh` is the user's entry point (started by `BC-250-Setup.desktop`, attached to every release); it runs `install.sh` or
+  `bc250-steamos-setup.sh`. `bc250-update.sh` (root, socket-activated) is the Update button: it installs the source archive of the newest
+  release tag, so **a version reaches users only when a GitHub Release is published**, and `firmware/release/` must hold its `.uf2`.
+  `install.sh` copies that file to `/etc/bc250/firmware.uf2`; `bc250-page.py` sends it to an older Pico (`/api/fw_*`, `ota_stage()`).
 - `steamos/decky/` is the Decky Loader plugin (Game Mode panel). `main.py` asks that service through `/run/bc250-page/sock`; after editing `src/index.tsx` run `npm run build` and commit `dist/index.js`.
   `install.sh` copies it to `~/homebrew/plugins/bc250`.
 

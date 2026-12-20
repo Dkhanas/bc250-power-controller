@@ -142,13 +142,29 @@ class Plugin:
                     decky.logger.warning("messages: %s", e)
             await asyncio.sleep(wait)
 
+    async def _update_task(self):
+        """Messages on the TV during an update: before the controllers stop, and how it ended."""
+        was = ""   # "busy", then "restart"
+        while True:
+            try:
+                u, _ = await self._request("GET", "/local/update")
+                step = (u or {}).get("step")
+                now = "restart" if step == "busy" and u.get("phase") == 3 else step
+                if u and now != was:
+                    if decky and (now == "restart" or (was and now in ("done", "error"))):
+                        await decky.emit("update_step", now, u.get("text", ""))
+                    was = now if now in ("busy", "restart") else ""
+            except Exception as e:   # must never end this task
+                if decky:
+                    decky.logger.warning("update: %s", e)
+            await asyncio.sleep(3 if was else 10)
+
     async def _main(self):
-        self.warn = asyncio.create_task(self._warn_task())
+        self.tasks = [asyncio.create_task(self._warn_task()), asyncio.create_task(self._update_task())]
 
     async def _unload(self):
-        warn = getattr(self, "warn", None)
-        if warn:
-            warn.cancel()
+        for task in getattr(self, "tasks", []):
+            task.cancel()
 
     async def _request(self, method, path, form=None):
         return await asyncio.to_thread(ask, method, path, form)
@@ -156,6 +172,7 @@ class Plugin:
     async def get_state(self, with_settings=False):
         status, err = await self._request("GET", "/api/status")
         out = {"error": err, "status": status, "temps": await asyncio.to_thread(temps)}
+        out["update"], _ = await self._request("GET", "/local/update")
         if with_settings and not err:
             out["settings"], out["error"] = await self._request("GET", "/api/settings")
         return out
@@ -166,6 +183,23 @@ class Plugin:
             return False
         r, _ = await self._request("POST", "/api/settings", {key: value})
         return bool(r and r.get("ok"))
+
+    async def update_start(self):
+        r, err = await self._request("POST", "/local/update")
+        return "" if r and r.get("ok") else (r or {}).get("msg") or err or "The update didn't start. Try again."
+
+    async def update_look(self):
+        """Ask GitHub now. -> what to say: a new version, up to date, or what is wrong."""
+        r, err = await self._request("GET", "/local/look")
+        if not r:
+            return {"ok": False, "text": err or "The check didn't work. Try again."}
+        if not r.get("ok"):
+            return {"ok": False, "text": r.get("msg", "The check didn't work. Try again.")}
+        if r.get("available"):
+            return {"ok": True, "text": f"{r['latest']} is available. Press Update at the top."}
+        if r.get("step") == "busy":
+            return {"ok": True, "text": "An update is running already."}
+        return {"ok": True, "text": f"Everything is up to date ({r.get('version') or r.get('latest')})."}
 
     async def action(self, name):
         if name not in ("pair", "beep"):

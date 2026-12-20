@@ -37,18 +37,19 @@ The button light blinks slowly while starting, stays on while running, and blink
    `firmware/release/bc250_power_v12.6.0.uf2` onto the `RP2350` drive, wait 10 seconds.
 2. **Wire it up:** [`docs/build-plan.md`](docs/build-plan.md), drawings in [`docs/pinout.md`](docs/pinout.md).
    Put the AUTO_PWRON jumper on pins 1–2.
-3. **On the console** (Desktop Mode, Konsole), paste this once:
-   ```
-   curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash
-   ```
-   The last line tells you if everything works, or what to do. The Pico can be plugged in later: it then gets the console's
-   Wi-Fi by itself.
+3. **On the console** (Desktop Mode): download
+   [**BC-250 Setup**](https://github.com/Dkhanas/bc250-power-controller/releases/latest/download/BC-250-Setup.desktop), double-click it
+   and press Enter when it asks. It suggests the right thing: only the Pico's part, everything from scratch on a new SteamOS
+   (drivers and graphics too), or a repair after a SteamOS update. It stays on the desktop: use it again any time.
 4. **Controller:** double-click the case button, then put the controller in pairing mode.
 5. **Phone** (same Wi-Fi): open `http://bc250.local`, then *Add to Home Screen*.
 
-Updates: the phone page, Settings → Firmware (console off).
+**Updates:** press **Update** in the BC-250 panel in Game Mode (plug icon, BC-250). It updates the console and the Pico.
+Near the end the controllers stop for about 20 seconds, so save your game first. Without Decky: double-click BC-250 Setup, or run `bc250 update`.
 
-**Something doesn't work?** On the console run `bc250 check`. If the Pico couldn't get your Wi-Fi: switch the console off, connect
+Prefer a terminal? `curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash`
+
+**Something doesn't work?** Double-click BC-250 Setup again, or run `bc250 check`. If the Pico couldn't get your Wi-Fi: switch the console off, connect
 your phone to the Wi-Fi `BC250-setup`, and pick your network.
 
 ## Good to know

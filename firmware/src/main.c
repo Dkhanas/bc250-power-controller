@@ -33,6 +33,8 @@
 #include "config.h"
 #include "hardware/gpio.h"
 #include "hardware/pwm.h"
+#include "hardware/structs/pads_bank0.h"
+#include "hardware/structs/powman.h"
 #include "hardware/structs/watchdog.h"
 #include "hardware/watchdog.h"
 #include "pico/async_context.h"
@@ -64,7 +66,37 @@ static void set_state(state_t s) {
     state_since = now_ms();
 }
 
-static void psu(bool on) { gpio_put(PIN_PSU, on); }
+// v12.6: the Pico can restart (firmware update) while the console runs. The RP2350 can latch a pin ("pad isolation"): it then
+// keeps its level through any restart of the chip, only a power cut clears it. KEEP_* tell the next firmware to leave it on.
+// The pin stays latched until the new firmware has proved itself, so one that crashes doesn't cut the power either.
+#define KEEP_MARK   powman_hw->scratch[1]   // survives every restart (watchdog scratch doesn't: the bootrom uses it)
+#define KEEP_ON_S   powman_hw->scratch[2]   // how long the console was on
+#define KEEP_MAGIC  0xBC2500A1u
+static bool psu_on, psu_latched;   // psu_on: what the pin does (a latched pin can't be read back)
+
+static void psu_unlatch(void) {
+    gpio_put(PIN_PSU, psu_on);
+    gpio_set_dir(PIN_PSU, GPIO_OUT);
+    gpio_set_function(PIN_PSU, GPIO_FUNC_SIO);   // takes the latch off last: no gap
+    psu_latched = false;
+    KEEP_MARK = 0;
+}
+
+static void psu(bool on) {
+    psu_on = on;
+    if (psu_latched) psu_unlatch();
+    else gpio_put(PIN_PSU, on);
+}
+
+// Right before any restart of the Pico
+void app_before_restart(void) {
+    KEEP_MARK = 0;
+    if (!psu_on) return;
+    hw_set_bits(&pads_bank0_hw->io[PIN_PSU], PADS_BANK0_GPIO0_ISO_BITS);
+    psu_latched = true;
+    KEEP_ON_S = (now_ms() - psu_on_at) / 1000;
+    KEEP_MARK = KEEP_MAGIC;
+}
 
 // ------------------------------------------------------------------ debounced inputs
 typedef struct {
@@ -314,6 +346,7 @@ static void restart_pico(int reason) {
     printf("bc250: restarting the Pico (%s) - PSU stays off\n", restart_name[reason]);
     watchdog_hw->scratch[0] = RESTART_MAGIC | (uint32_t)reason;
     watchdog_hw->scratch[1]++;                                  // restarts since power-on
+    app_before_restart();
     log_keep_flush();   // v11: keep the reason through the restart (and a later power cut)
     stdio_flush();
     watchdog_reboot(0, 0, 10);
@@ -328,7 +361,7 @@ static bool any_pad_connected(void) {
 
 // Called outside the lock, every loop
 static void restart_task(uint32_t t) {
-    if (state != ST_OFF || gpio_get(PIN_PSU)) return;           // never with the board powered
+    if (state != ST_OFF || psu_on) return;           // never with the board powered
     if (btn_db.stable) return;                                  // button pressed right now
     uint32_t off_for = psu_was_ever_on ? ms_since(t, psu_off_at) : t;
     if (off_for < RESTART_QUIET_MS) return;
@@ -353,7 +386,7 @@ static void print_status(void) {
     char b[360] = "bt off";
     if (cyw43_ok) bt_health_status(t, b, sizeof(b));
     printf("bc250: status up=%lus state=%s psu=%d usb=%d vbus=%d | %s\n", (unsigned long)(t / 1000),
-           state_name[state], gpio_get(PIN_PSU), usb_allowed(), vbus_present, b);
+           state_name[state], psu_on, usb_allowed(), vbus_present, b);
 }
 
 // ------------------------------------------------------------------ v8: Wi-Fi requests, status, low battery
@@ -377,9 +410,14 @@ static volatile bool ext_used;   // web page used / `busy` from the BC-250 (SSH 
 
 void app_note_use(void) { ext_used = true; }
 
+// v12.6: the Pico restarts in a moment: let the controllers go properly (they come back with their middle button)
+void app_restart_soon(void) {
+    if (cyw43_ok) bt_disconnect_all();
+}
+
 // v12.5: `ready` from the BC-250: it has started, Steam shows on the TV. Sent a few times, only the first one counts.
 void app_note_ready(void) {
-    if (os_ready || !gpio_get(PIN_PSU)) return;
+    if (os_ready || !psu_on) return;
     os_ready = true;
     printf("bc250: console ready %lu s after power-on\n", (unsigned long)((now_ms() - psu_on_at) / 1000));
     net_console_ready();
@@ -433,7 +471,7 @@ static void auto_off_task(uint32_t t, bool used) {
 
 void app_get_status(app_status_t* st) {
     st->state = state_name[state];
-    st->psu = gpio_get(PIN_PSU);
+    st->psu = psu_on;
     st->uptime_s = now_ms() / 1000;
     st->on_s = st->psu ? (now_ms() - psu_on_at) / 1000 : 0;
     st->ready = state == ST_RUNNING && (os_ready || now_ms() - psu_on_at >= READY_WAIT_MS);
@@ -705,10 +743,16 @@ static void app_tick(uint32_t t) {
 
 // ------------------------------------------------------------------ main
 int main(void) {
-    // PSU control first: make sure it is (and stays) off
-    gpio_init(PIN_PSU);
-    gpio_put(PIN_PSU, 0);
-    gpio_set_dir(PIN_PSU, GPIO_OUT);
+    // PSU control first: make sure it is (and stays) off - or on, if the Pico restarted with the console running
+    bool keep_on = KEEP_MARK == KEEP_MAGIC;
+    if (keep_on) {
+        psu_on = psu_latched = true;   // the mark stays too, until psu_unlatch()
+    } else {
+        KEEP_MARK = 0;
+        gpio_init(PIN_PSU);
+        gpio_put(PIN_PSU, 0);
+        gpio_set_dir(PIN_PSU, GPIO_OUT);
+    }
 
     gpio_init(PIN_BUTTON);
     gpio_set_dir(PIN_BUTTON, GPIO_IN);
@@ -760,7 +804,9 @@ int main(void) {
         //    without the 8 s hold - except in the "Never" mode,
         //  - runs a freshly installed firmware (USB or page), or went back after a failed update: shows the result.
         bool power_on = !watchdog_caused_reboot();
-        if (fw_update_boot || ota_just_updated() || (power_on && settings.wifi_mode != WIFI_MODE_NEVER)) {
+        if (keep_on) {
+            // the console is on: SteamOS has the page
+        } else if (fw_update_boot || ota_just_updated() || (power_on && settings.wifi_mode != WIFI_MODE_NEVER)) {
             printf("bc250: wifi: %s\n", power_on ? "power-on" : "new firmware");
             net_wifi_request();
         }
@@ -773,6 +819,16 @@ int main(void) {
     btn_down_at = t0;
     state_since = t0;
 
+    if (keep_on) {
+        printf("bc250: the console stayed on during the restart\n");
+        psu_was_ever_on = true;
+        psu_on_at = t0 - KEEP_ON_S * 1000u;
+        tpm_db.stable = tpm_db.last_raw = gpio_get(PIN_TPM);
+        set_state(ST_RUNNING);   // gone off meanwhile: no TPM signal, so the PSU goes off as after every shutdown
+        os_ready = true;
+        net_console_ready();
+    }
+
     bool wd_armed = false;
     while (true) {
         tud_task();
@@ -782,11 +838,15 @@ int main(void) {
         if (ctx) async_context_release_lock(ctx);
         restart_task(t);
         if (ctx) async_context_acquire_lock_blocking(ctx);
+        bool trial = ota_trial();
         ota_task(t, cyw43_ok && bt_stack_ready());   // v9: keep a new firmware once it runs properly
+        if (trial && !ota_trial()) wd_armed = false;   // v12.6: the bootrom switched the watchdog off while keeping it
+        if (psu_latched && !ota_trial()) psu_unlatch();
         if (ctx) async_context_release_lock(ctx);
 
-        // Watchdog only while the PSU is off: if anything hangs, the Pico restarts by itself
-        if (state == ST_OFF) {
+        // Watchdog while the PSU is off: if anything hangs, the Pico restarts by itself. Also for a firmware on trial: it then
+        // goes back to the old one, and the latched pin keeps the console on
+        if (state == ST_OFF || (ota_trial() && psu_latched)) {
             if (!wd_armed) { watchdog_enable(WATCHDOG_OFF_MS, true); wd_armed = true; }
             watchdog_update();
         } else if (wd_armed) {

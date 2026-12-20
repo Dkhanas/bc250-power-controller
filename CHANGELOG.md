@@ -38,8 +38,18 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
 
 ## v12.6.0 — 2026-12-20
-Install this firmware first, then run `steamos/install.sh` again. Tested on a PC with simulated Wi-Fi and USB, not on real
+For the last time by hand: install this firmware first (phone page, console off), then run `steamos/install.sh` again. From now on it
+is one button. Tested on a PC with simulated Wi-Fi and USB, not on real
 hardware yet.
+- **One file to install everything: BC-250 Setup.** Double-click it on the console; it suggests what to do: the Pico's part, everything
+  from scratch on a new SteamOS, or a repair after a SteamOS update.
+- **Update button in Decky** (or `bc250 update`): updates the console and the Pico. No more file to download, no order to remember.
+  While it runs, the panel shows how far it is and what comes next.
+  The console looks for a new version every 6 hours; **Check for updates** at the bottom of the panel looks now.
+- **The Pico can be updated while the console is on**, from Decky and from the phone page. Only the controllers stop, for about
+  20 seconds; a message on the TV says so first. The console stays on even if the new firmware crashes: the Pico then goes back to
+  the old one by itself.
+- Fixed: a firmware installed from the phone page was kept at once instead of being tried out first.
 - **The phone page now also works while the console is on.** SteamOS shows it and talks to the Pico over USB; the Pico's Wi-Fi
   stays off, so it doesn't disturb the controllers. An open page moves between the two by itself.
 - The Pico's Wi-Fi comes on before the console goes off, so the page goes on. A shutdown can take up to 10 s longer.

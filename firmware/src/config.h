@@ -153,6 +153,9 @@
 // Pico goes back to the previous firmware by itself.
 #define OTA_BUY_AFTER_MS        10000
 #define OTA_BUY_DEADLINE_MS     60000
+// v12.6: a firmware sent over USB by SteamOS while the console is on waits in the free slot. The Pico restarts into it this
+// long after the console went off (never before: a restart cuts the power).
+#define OTA_STAGED_DELAY_MS     4000
 
 // ---------------------------------------------------------------- turn off when not used (v11, Settings page)
 // The time itself is a setting (Settings -> "Turn off when not used", or `autooff MIN` on the log port; 0 = never).

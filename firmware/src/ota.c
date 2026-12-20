@@ -10,7 +10,7 @@
 #include "config.h"
 #include "hardware/flash.h"
 #include "hardware/regs/addressmap.h"
-#include "hardware/structs/watchdog.h"
+#include "hardware/structs/powman.h"
 #include "hardware/watchdog.h"
 #include "pico/bootrom.h"
 #include "pico/error.h"
@@ -26,9 +26,13 @@
 // Present in every firmware that can take web updates: an uploaded file without it is refused, so an update can
 // never install a firmware that can't be updated the same way again.
 static const char ota_marker[] = "BC250-POWER-WEB-UPDATE-1";
+// v12.6: a firmware with this in it leaves the console on when the Pico restarts into it (main.c, KEEP_MARK)
+static const char live_marker[] = "BC250-POWER-KEEPS-CONSOLE-ON-1";
 
-// watchdog scratch[3]: update state across the restart (main.c uses 0-2, the bootrom 4-7)
-#define OTA_SCRATCH          3
+// Update state across the restart. v12.6: in POWMAN scratch 0 (main.c uses 1-2), cleared only by a power cut. Up to v12.5 it was
+// in watchdog scratch 3, which the bootrom overwrites on its way into an update: every page update was taken for a USB
+// install and kept without its trial.
+#define OTA_MARK             powman_hw->scratch[0]
 #define OTA_PENDING_MAGIC    0x0DA70001u   // restarting into an update
 #define OTA_TRIAL_MAGIC      0x0DA70002u   // the update is running, not kept yet
 #define OTA_SLOTS_MAGIC      0x0DA70003u   // the two firmware slots were just set up (ota_setup_slots)
@@ -38,6 +42,7 @@ static int8_t boot_part = -1;    // partition (slot) we booted from: 0 = A, 1 = 
 static bool trial;               // bootrom: this firmware is on trial (buy pending)
 static bool usb_install;         // ... but it was copied over USB, not sent from the page: keep it at once
 static bool just_updated;
+static char staged[16];          // v12.6: version of the firmware waiting in the other slot, "" = none
 static char msg[120];            // result of the last update, shown on the page
 // v11: the firmware in the other slot (the one from before the last update), see "go back" at the end
 static struct {
@@ -95,12 +100,7 @@ void ota_boot_init(void) {
     }
     if (boot_part > 1) boot_part = -1;   // not an A/B slot
     rom_load_partition_table(workarea, sizeof(workarea), false);   // after a watchdog start it isn't loaded yet
-    uint32_t s = watchdog_hw->scratch[OTA_SCRATCH];
-    // KNOWN ISSUE (seen 12 Dec 2026 on the real Pico): after a page update this marker is gone (the bootrom's reboot
-    // into the new slot doesn't keep watchdog scratch 3), so the update is taken for a USB install and kept at once,
-    // without the trial. A firmware that crashes at start-up still goes back (the bootrom's own trial watchdog); one
-    // that starts but has no Bluetooth does not. To fix: keep the marker somewhere that survives (e.g. POWMAN scratch).
-    if (!watchdog_caused_reboot()) s = 0;
+    uint32_t s = OTA_MARK;
 
     if (boot_part >= 0)
         printf("bc250: firmware %s in slot %c (web update ready)\n", BC250_FW_VERSION, slot_name(boot_part));
@@ -118,7 +118,7 @@ void ota_boot_init(void) {
         printf("bc250: update: firmware %s started on trial - kept once Bluetooth runs (%lu s), otherwise the Pico "
                "goes back to the old firmware\n", BC250_FW_VERSION, (unsigned long)(OTA_BUY_AFTER_MS / 1000));
         snprintf(msg, sizeof(msg), "Starting %s…", BC250_FW_VERSION);
-        watchdog_hw->scratch[OTA_SCRATCH] = OTA_TRIAL_MAGIC;
+        OTA_MARK = OTA_TRIAL_MAGIC;
         return;
     }
     if (s == OTA_SLOTS_MAGIC && boot_part >= 0) {
@@ -140,10 +140,11 @@ void ota_boot_init(void) {
         snprintf(msg, sizeof(msg), "The update didn't %s, so the Pico went back to %s.",
                  s == OTA_PENDING_MAGIC ? "start" : "run properly", BC250_FW_VERSION);
     }
-    watchdog_hw->scratch[OTA_SCRATCH] = 0;
+    OTA_MARK = 0;
 }
 
 bool ota_just_updated(void) { return just_updated; }
+bool ota_trial(void) { return trial; }
 
 // After a buy: make sure this firmware is also the one a normal start picks (the bootrom prefers the higher
 // version number; reinstalling the same version must not leave the older copy in charge).
@@ -167,6 +168,7 @@ void ota_task(uint32_t t, bool bt_ready) {
             printf("bc250: update: Bluetooth didn't start within %lu s - going back to the old firmware\n",
                    (unsigned long)(OTA_BUY_DEADLINE_MS / 1000));
             stdio_flush();
+            app_before_restart();
             watchdog_reboot(0, 0, 10);   // normal start: the bootrom never picks an image still on trial
             while (true) tight_loop_contents();
         }
@@ -174,7 +176,7 @@ void ota_task(uint32_t t, bool bt_ready) {
     }
     int rc = rom_explicit_buy(workarea, sizeof(workarea));
     trial = false;
-    watchdog_hw->scratch[OTA_SCRATCH] = 0;
+    OTA_MARK = 0;
     if (rc) {
         printf("bc250: update: keeping the firmware failed (%d)\n", rc);
         snprintf(msg, sizeof(msg), "Updated to %s, but keeping it failed (%d) - it may go back on the next restart.",
@@ -195,9 +197,9 @@ static struct {
     uint8_t blk[512];
     uint32_t fill;
     uint32_t nblocks, done;         // UF2 blocks of the RP2350 (Arm) firmware
-    bool wrote, marker;
+    bool wrote, marker, live;
     uint8_t erased[(2048 * 1024 / FLASH_SECTOR_SIZE) / 8];
-    uint8_t tail[sizeof(ota_marker)];
+    uint8_t tail[sizeof(live_marker)];   // the longer of the two
     uint32_t tail_n;
     uint32_t last_pct;
 } up;
@@ -223,6 +225,8 @@ int ota_begin(uint32_t len, char* err, int en) {
                                          "Flash it), after that updates work from here."), -1;
     if (trial) return snprintf(err, (size_t)en, "the last update is still starting - try again in a minute"), -1;
     memset(&up, 0, sizeof(up));
+    staged[0] = 0;   // v12.6: it is overwritten now
+    prev.checked = false;
     resident_partition_t part;
     rom_flash_flush_cache();
     if (rom_get_uf2_target_partition(workarea, sizeof(workarea), RP2350_ARM_S_FAMILY_ID, &part) < 0)
@@ -247,20 +251,22 @@ int ota_begin(uint32_t len, char* err, int en) {
     return 0;
 }
 
+static bool has_text(const uint8_t* d, uint32_t n, const char* text, uint32_t m) {
+    for (uint32_t i = 0; i + m <= n; i++)
+        if (d[i] == (uint8_t)text[0] && memcmp(d + i, text, m) == 0) return true;
+    return false;
+}
+
 static void marker_scan(const uint8_t* d, uint32_t n) {
-    if (up.marker) return;
-    const uint32_t m = sizeof(ota_marker) - 1;
-    uint8_t buf[sizeof(ota_marker) + 256];
+    uint8_t buf[sizeof(up.tail) + 256];
     uint32_t k = up.tail_n;
     memcpy(buf, up.tail, k);
     memcpy(buf + k, d, n);
     k += n;
-    for (uint32_t i = 0; i + m <= k; i++)
-        if (buf[i] == ota_marker[0] && memcmp(buf + i, ota_marker, m) == 0) {
-            up.marker = true;
-            return;
-        }
-    up.tail_n = k < m - 1 ? k : m - 1;
+    if (!up.marker) up.marker = has_text(buf, k, ota_marker, sizeof(ota_marker) - 1);
+    if (!up.live) up.live = has_text(buf, k, live_marker, sizeof(live_marker) - 1);
+    const uint32_t keep = sizeof(live_marker) - 2;
+    up.tail_n = k < keep ? k : keep;
     memcpy(up.tail, buf + k - up.tail_n, up.tail_n);
 }
 
@@ -322,16 +328,26 @@ int ota_end(char* m, int mn) {
     if (!up.marker)
         return up_fail(m, mn, "this isn't BC-250 power controller firmware with web update (v9 or newer)");
     up.active = false;
-    printf("bc250: update: %lu blocks written to slot %c - restarting into it\n", (unsigned long)up.done,
+    printf("bc250: update: %lu blocks written to slot %c\n", (unsigned long)up.done,
            slot_name(1 - boot_part));
     snprintf(m, (size_t)mn, "Firmware received. The Pico restarts into it now (about 20 s).");
     snprintf(msg, sizeof(msg), "Restarting into the update…");
     return 0;
 }
 
+bool ota_live(void) { return up.live; }
+
+void ota_stage(const char* version) {
+    snprintf(staged, sizeof(staged), "%s", version);
+    printf("bc250: update: %s is ready - starts when the console goes off\n", staged);
+    snprintf(msg, sizeof(msg), "The new firmware is ready. It starts when you turn the console off.");
+}
+bool ota_staged(void) { return staged[0] != 0; }
+
 void ota_reboot(void) {
-    watchdog_hw->scratch[OTA_SCRATCH] = OTA_PENDING_MAGIC;
+    OTA_MARK = OTA_PENDING_MAGIC;
     stdio_flush();
+    app_before_restart();   // v12.6: a running console stays on
     rom_reboot(REBOOT2_FLAG_REBOOT_TYPE_FLASH_UPDATE, 100, XIP_BASE + up.part_off, 0);
     while (true) tight_loop_contents();
 }
@@ -340,9 +356,9 @@ int ota_prev_json(char* b, int n);
 
 int ota_status_json(char* b, int n) {
     // msg is ours (no quotes/backslashes in it)
-    int k = snprintf(b, (size_t)n, "\"fw\":{\"version\":\"%s\",\"slot\":\"%c\",\"web_update\":%s,\"trial\":%s,\"busy\":%s,"
+    int k = snprintf(b, (size_t)n, "\"fw\":{\"version\":\"%s\",\"staged\":\"%s\",\"slot\":\"%c\",\"web_update\":%s,\"trial\":%s,\"busy\":%s,"
                                    "\"msg\":\"%s\",",
-                     BC250_FW_VERSION, slot_name(boot_part), boot_part >= 0 ? "true" : "false", trial ? "true" : "false",
+                     BC250_FW_VERSION, staged, slot_name(boot_part), boot_part >= 0 ? "true" : "false", trial ? "true" : "false",
                      up.active ? "true" : "false", msg);
     if (k > 0 && k < n - 1) k += ota_prev_json(b + k, n - k);   // v11
     if (k > 0 && k < n - 1) k += snprintf(b + k, (size_t)(n - k), "}");
@@ -433,7 +449,7 @@ void ota_setup_slots(void) {
         pt_off_ram[i] = pt_offset[i];
     }
     reboot_rom = (rom_reboot_fn)rom_func_lookup(ROM_FUNC_REBOOT);
-    watchdog_hw->scratch[OTA_SCRATCH] = OTA_SLOTS_MAGIC;
+    OTA_MARK = OTA_SLOTS_MAGIC;
     stdio_flush();
     sleep_ms(20);   // let the UART finish
     write_pt_and_restart();
@@ -560,7 +576,7 @@ int ota_rollback_check(char* m, int mn) {
     char name[24];
     prev_name(name, sizeof(name));
     if (boot_part < 0) return snprintf(m, (size_t)mn, "No firmware slots yet - nothing to go back to"), -1;
-    if (up.active) return snprintf(m, (size_t)mn, "An update is running"), -1;
+    if (up.active || staged[0]) return snprintf(m, (size_t)mn, "An update is running"), -1;
     if (trial) return snprintf(m, (size_t)mn, "This firmware is still starting - try again in a minute"), -1;
     if (!prev.ok) return snprintf(m, (size_t)mn, "No previous firmware in the other slot"), -1;
     if (prev.trial) return snprintf(m, (size_t)mn, "The previous firmware never started properly - install a .uf2 instead"), -1;
@@ -577,7 +593,7 @@ void ota_rollback_now(void) {
     printf("bc250: going back to the previous firmware %s (slot %c) - %s in slot %c is removed\n", name,
            slot_name(1 - boot_part), BC250_FW_VERSION, slot_name(boot_part));
     reboot_rom = (rom_reboot_fn)rom_func_lookup(ROM_FUNC_REBOOT);
-    watchdog_hw->scratch[OTA_SCRATCH] = OTA_ROLLBACK_MAGIC;
+    OTA_MARK = OTA_ROLLBACK_MAGIC;
     stdio_flush();
     sleep_ms(20);
     erase_self_and_restart(XIP_BASE + prev.off);

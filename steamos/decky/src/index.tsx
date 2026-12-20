@@ -5,7 +5,7 @@ import {
 } from "@decky/ui";
 import { useEffect, useRef, useState, type CSSProperties, type JSX as ReactJSX, type ReactNode } from "react";
 import {
-  FaBolt, FaClock, FaFan, FaGamepad, FaLock, FaMicrochip, FaMobileAlt, FaPowerOff, FaThermometerHalf, FaVolumeUp, FaWifi,
+  FaBatteryEmpty, FaBatteryFull, FaBatteryHalf, FaBatteryQuarter, FaBatteryThreeQuarters, FaBolt, FaCheck, FaClock, FaDownload, FaFan, FaGamepad, FaLock, FaMicrochip, FaMobileAlt, FaPlug, FaPowerOff, FaThermometerHalf, FaVolumeUp, FaWifi,
 } from "react-icons/fa";
 
 declare global { namespace JSX {   // for <div>, <svg> and children
@@ -31,10 +31,14 @@ interface Settings {
   buzzer: { usable: boolean };
 }
 interface Temps { gpu: number | null; cpu: number | null; watt: number | null; front: number | null; back: number | null }
-interface State { error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
+// step: "" = nothing to do, busy (phase 0-3, see PHASES), ready = the Pico finishes at the next shutdown, done, error; text in words
+interface Update { version: string; latest: string; available: boolean; step: string; text: string; percent: number | null; phase: number | null }
+interface State { update?: Update | null; error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
 
 const getState = callable<[with_settings: boolean], State>("get_state");
 const setSetting = callable<[key: string, value: number], boolean>("set_setting");
+const updateStart = callable<[], string>("update_start");
+const updateLook = callable<[], { ok: boolean; text: string }>("update_look");
 const action = callable<[name: string], boolean>("action");
 
 interface Test { state?: string; ok?: boolean; seq?: number; ssid?: string; msg?: string; ip?: string; inet?: string; reach?: string; fresh?: boolean }
@@ -58,17 +62,16 @@ function Badge({ color, children }: { color: string; children: ReactNode }) {
     fontSize: 17, color, background: `color-mix(in srgb, ${color} 18%, transparent)` }}>{children}</div>;
 }
 
-// Battery as a bar. Faded = level from when it was last connected, red = 20 % or less
+// Battery icon and level. Faded = from when it was last connected, red = 20 % or less
 function Battery({ c }: { c: Controller }) {
   const old = !c.conn || (!c.lvl && c.bat < 0);
   const p = c.conn && c.usb ? 100 : old ? LEVEL[c.last_lvl ?? ""] ?? c.last ?? -1 : LEVEL[c.lvl] ?? c.bat;
   if (p < 0) return null;
   const color = p <= 20 ? RED : p <= 40 ? YELLOW : GREEN;
-  return <div style={{ display: "flex", alignItems: "center", gap: 8, opacity: old ? 0.45 : 1, marginTop: 5 }}>
-    <div style={{ flex: 1, height: 6, borderRadius: 3, background: "rgba(255,255,255,.15)", overflow: "hidden" }}>
-      <div style={{ width: p + "%", height: "100%", borderRadius: 3, background: color }} />
-    </div>
-    <span style={{ minWidth: 38, textAlign: "right", whiteSpace: "nowrap" }}>{c.conn && c.usb ? "cable" : c.chg ? <><FaBolt size=".8em" /> {p} %</> : p + " %"}</span>
+  const Icon = c.conn && c.usb ? FaPlug : p > 85 ? FaBatteryFull : p > 60 ? FaBatteryThreeQuarters : p > 35 ? FaBatteryHalf : p > 10 ? FaBatteryQuarter : FaBatteryEmpty;
+  return <div style={{ display: "flex", alignItems: "center", gap: 7, opacity: old ? 0.5 : 1, whiteSpace: "nowrap" }}>
+    <Icon size="1.6em" color={color} />
+    <span>{c.conn && c.usb ? "Cable" : <>{c.chg && <FaBolt size=".8em" />} {p} %</>}</span>
   </div>;
 }
 
@@ -199,6 +202,84 @@ function WifiModal({ closeModal, current }: { closeModal?: () => void; current: 
   </ModalRoot>;
 }
 
+// The whole panel while an update runs: how far, what is done, what comes next
+const PHASES = ["Download", "Console", "Pico", "Pico restarts"];
+function UpdateScreen({ u }: { u: Update }) {
+  const phase = u.phase ?? 0, percent = u.percent ?? 0;
+  return (
+    <PanelSection>
+      <PanelSectionRow>
+        <Focusable onActivate={() => {}} noFocusRing style={{ textAlign: "center", padding: "14px 0 4px" }}>
+          <Spinner style={{ width: 44, height: 44 }} />
+          <div style={{ fontSize: 18, fontWeight: 700, marginTop: 10 }}>Updating… {percent} %</div>
+          <div style={{ height: 8, borderRadius: 4, background: "rgba(255,255,255,.15)", margin: "14px 0", overflow: "hidden" }}>
+            <div style={{ width: percent + "%", height: "100%", borderRadius: 4, background: "#1a9fff", transition: "width 2s linear" }} />
+          </div>
+          <div style={{ textAlign: "left", margin: "0 auto", width: "fit-content" }}>
+            {PHASES.map((name, i) => <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 }}>
+              <span style={{ width: 20, height: 20, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11,
+                background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" }}>{i < phase ? <FaCheck /> : i + 1}</span>
+              <span style={{ fontWeight: i === phase ? 700 : 400 }}>{name}</span>
+            </div>)}
+          </div>
+          {phase >= 2 && <div style={{ fontSize: 13, lineHeight: 1.4, marginTop: 12, color: phase === 3 ? YELLOW : MUTED }}>{u.text}</div>}
+          <div style={{ fontSize: 13, color: MUTED, marginTop: 8 }}>Don't turn the console off.</div>
+        </Focusable>
+      </PanelSectionRow>
+    </PanelSection>
+  );
+}
+
+function UpdateSection({ u }: { u: Update }) {
+  const [started, setStarted] = useState(false);
+  const [failed, setFailed] = useState("");
+  const busy = u.step === "busy" || started;
+  useEffect(() => { if (u.step) setStarted(false); }, [u.step]);
+  if (!busy && !u.step && !u.available) return null;
+  const start = async () => {
+    setStarted(true);
+    setFailed("");
+    let r = "The update didn't start. Try again.";
+    try { r = await updateStart(); } catch (e) { /* said */ }
+    if (r) { setStarted(false); setFailed(r); }
+  };
+  const error = failed || (u.step === "error" ? u.text : "");
+  return (
+    <PanelSection title="Update">
+      <PanelSectionRow>
+        <Field focusable icon={<Badge color={error ? RED : u.step === "ready" || u.step === "done" ? GREEN : "#1a9fff"}>{u.step === "done" ? <FaCheck /> : <FaDownload />}</Badge>}
+          label={busy ? "Updating…" : u.step === "ready" ? "Almost done" : u.step === "done" ? "Everything is up to date" : error ? "Didn't work" : `${u.latest} is available`}
+          description={<div>
+            <div>{busy ? u.text || "One moment…" : error || u.text || "About 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first."}</div>
+          </div>} />
+      </PanelSectionRow>
+      {!busy && u.available && <PanelSectionRow>
+        <ButtonItem layout="below" onClick={start}>{error ? "Try again" : "Update"}</ButtonItem>
+      </PanelSectionRow>}
+    </PanelSection>
+  );
+}
+
+// Asks GitHub now instead of waiting for the next check (every 6 hours and at every start)
+function CheckUpdates() {
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
+  const check = async () => {
+    setBusy(true);
+    setSaid(null);
+    let r = { ok: false, text: "The check didn't work. Try again." };
+    try { r = await updateLook(); } catch (e) { /* said */ }
+    setBusy(false);
+    setSaid(r);
+  };
+  return <>
+    <PanelSectionRow>
+      <ButtonItem layout="below" bottomSeparator="none" disabled={busy} onClick={check}>{busy ? "Checking…" : "Check for updates"}</ButtonItem>
+    </PanelSectionRow>
+    {said && <PanelSectionRow><div style={{ fontSize: 13, textAlign: "center", padding: "4px 0", color: said.ok ? undefined : RED }}>{said.text}</div></PanelSectionRow>}
+  </>;
+}
+
 function PhoneSection({ st, cfg, change }: { st: Status; cfg: Settings; change: (key: "wifi_mode", value: number) => void }) {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState<{ good: boolean; text: string } | null>(null);
@@ -243,6 +324,8 @@ function Content() {
   const [s, setS] = useState<State | null>(null);
   const [cfg, setCfg] = useState<Settings | null>(null);
   const [problem, setProblem] = useState("");
+  const [updating, setUpdating] = useState<Update | null>(null);
+  const updateSeen = useRef(0);   // when it last was under way
   const misses = useRef(0);
   const busy = useRef(false);
 
@@ -255,6 +338,9 @@ function Content() {
         try {
           const r = await getState(!haveCfg);
           if (!alive) return;
+          // during an update the Pico and its service are gone for a while: that's no problem to report
+          if (r.update?.step === "busy") { updateSeen.current = Date.now(); setUpdating(r.update); }
+          else if (r.update || Date.now() - updateSeen.current > 40000) { updateSeen.current = 0; setUpdating(null); }
           if (r.status && !r.error) {
             misses.current = 0;
             setProblem("");
@@ -293,6 +379,7 @@ function Content() {
     if (!ok) toaster.toast({ title: "BC-250", body: failed });
   };
 
+  if (updating) return <UpdateScreen u={updating} />;
   if (problem) {
     return <PanelSection><PanelSectionRow>
       <Field focusable icon={<Badge color={RED}><FaPowerOff /></Badge>} label="Not connected" description={problem} />
@@ -323,15 +410,16 @@ function Content() {
         </PanelSectionRow>}
       </PanelSection>
 
+      {s.update && <UpdateSection u={s.update} />}
+
       <PanelSection title="Controllers">
         {st.ctrls.length === 0 && <PanelSectionRow><Field icon={<Badge color="#9aa0a6"><FaGamepad /></Badge>} label="None yet" description="Pair one with the button below" /></PanelSectionRow>}
         {sorted(st.ctrls).map((c) => (
           <PanelSectionRow key={c.addr}>
             <Field focusable icon={<Badge color={c.conn ? GREEN : "#9aa0a6"}><FaGamepad /></Badge>} label={c.name}
-              description={<div>
-                <div>{!c.conn ? "Not connected" : c.sig && c.sig < -80 ? "Connected · weak signal, move closer" : "Connected"}</div>
-                <Battery c={c} />
-              </div>} />
+              description={!c.conn ? "Not connected" : c.sig && c.sig < -80 ? "Connected · weak signal, move closer" : "Connected"}>
+              <Battery c={c} />
+            </Field>
           </PanelSectionRow>
         ))}
         <PanelSectionRow>
@@ -354,6 +442,7 @@ function Content() {
           <DropdownItem icon={<FaVolumeUp />} label="Beeps" layout="below" rgOptions={options(SOUND)} selectedOption={cfg.sound}
             onChange={async (o) => { await change("sound", o.data); if (o.data !== 2) action("beep"); }} />
         </PanelSectionRow>}
+        <CheckUpdates />
         <PanelSectionRow><div style={{ textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" }}>Pico {st.version}</div></PanelSectionRow>
       </PanelSection>
     </>
@@ -371,6 +460,17 @@ function autoOffWarning(min: number) {
   });
 }
 
+// Sent by main.py: the panel may be closed, and the controllers are about to stop
+function updateStep(step: string, text: string) {
+  toaster.toast({
+    title: step === "restart" ? "Controllers stop for 20 seconds" : step === "done" ? "Update finished" : "The update didn't work",
+    body: step === "restart" ? "The Pico restarts. Then press the controller's middle button." : text,
+    icon: <FaDownload />,
+    duration: 10000,
+    critical: step === "restart",
+  });
+}
+
 // Sent by main.py once after the console has started
 function wifiProblem(problem: string) {
   toaster.toast({
@@ -384,11 +484,13 @@ function wifiProblem(problem: string) {
 export default definePlugin(() => {
   addEventListener<[problem: string]>("wifi_problem", wifiProblem);
   addEventListener<[min: number]>("auto_off_warning", autoOffWarning);
+  addEventListener<[step: string, text: string]>("update_step", updateStep);
   return {
     name: "BC-250",
     content: <Content />,
     icon: <FaPowerOff />,
     onDismount() {
+      removeEventListener<[step: string, text: string]>("update_step", updateStep);
       removeEventListener<[min: number]>("auto_off_warning", autoOffWarning);
       removeEventListener<[problem: string]>("wifi_problem", wifiProblem);
     },
