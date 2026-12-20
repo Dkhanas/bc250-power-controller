@@ -46,7 +46,7 @@ with the PSU on mains, pad 9 must read +5 V to GND.
 
 ## Cables
 - Micro-USB -> USB-A data cable (~50 cm) from the Pico to the BC-250 (controllers + power key).
-- Dupont wires: button (3), TPM pin 9 (1), J4003 tach/PWM (2), second fan (4-pin).
+- Dupont wires: button (3), TPM pin 9 (1), J4003 tach/PWM (2), second fan (4-pin), buzzer (2, optional).
 
 ## Flashing the Pico in the case
 The Pico is always powered from 5VSB, so BOOTSEL is ignored while it runs. Take it out of its sockets

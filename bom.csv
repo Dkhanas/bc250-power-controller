@@ -10,9 +10,14 @@ D1,Schottky diode,1N5819,1,both,elektronika-plus,5VSB -> Pico VSYS; stripe towar
 J1,Pin header,1x3 male goldpin,1,both,elektronika-plus,Button: LED+ / C / GND
 J2,Pin header,1x1 male goldpin,1,both,elektronika-plus,BC-250 TPM header pin 9
 J4,Pin header,1x2 male goldpin,1,both,elektronika-plus,To BC-250 J4003: tach / PWM (second fan)
-J3,Fan header,1x4 male goldpin (or 4-pin fan header),1,both,elektronika-plus,Second fan: PWM / tach / 12V / GND
+J3,Fan header,4-pin fan header (or 1x4 male goldpin),1,both,elektronika-plus,Second fan: PWM / tach / 12V / GND
+C1,Electrolytic capacitor,"100 µF, 16 V or more, Ø 6.3 mm, leads 2.5 mm",1,pcb,,Long leg in the hole marked +
+C2,Ceramic capacitor,"100 nF (marked 104), leads 5 mm",1,pcb,,Either way round
+F1,Resettable fuse (PTC),"1.1 A hold, 16 V or more, leads 5 mm (e.g. RUEF110)",1,pcb,,Either way round; the fan gets no power without it
+J6,Pin header,1x2 male goldpin,1,pcb,elektronika-plus,"Buzzer, optional"
+,Buzzer,KY-006 passive piezo module,1,both,altway,"Optional; S and - on J6 either way round, middle pin empty"
 ,Perfboard,70x90 mm double-sided,1,perfboard,kamami_pl,24 cols x 30 rows
-,PCB,57.5 x 72 mm 2-layer 1.6 mm (pcb/gerbers v12),1,pcb,JLCPCB / PCBWay / Aisler,Order with Gerbers v12 (or v9); never v10 / v11
+,PCB,57.5 x 72 mm 2-layer 1.6 mm (pcb/gerbers v13),1,pcb,JLCPCB / PCBWay / Aisler,Order with Gerbers v13; never v10 / v11
 ,Screws,M3 + washers,4,both,,Corner mounting on the case floor
 ,Push button,16 mm metal momentary with LED ring,1,both,,Case button: NO contact + LED
 ,Dupont wires,female-female / female-male,1 set,both,kamami_pl,To button / TPM / J4003 / fan

@@ -11,6 +11,7 @@ All drawings are **top views** with the pin labels as they sit on the board. `^`
 | BC-250 **J4003 F2P** (fan 2 PWM) | Dupont | **J4 P** |
 | Case button: LED+, C, GND (NO + LED− joined at the button) | 3 Dupont | **J1** |
 | Second fan, 4-pin | fan plug | **J3** |
+| Buzzer (KY-006), optional: S and − | 2 Dupont | **J6** (PCB v13), either way round |
 | PSU 24-pin ATX cable | ATX plug | **ATX header** |
 | Pico Micro-USB | USB data cable | BC-250 USB-A port |
 
@@ -57,7 +58,7 @@ Check with a multimeter first: ~3.3 V running, 0 V after a SteamOS shutdown.
 
 ## PSU – ATX 24-pin header on the controller board (Mini-Fit Jr 5566-24A2)
 
-Top view, latch towards the wall, **PCB v9 / v12** (pin 1 at the FRONT end; measured on a built v8 board):
+Top view, latch towards the wall, **PCB v9 / v12 / v13** (pin 1 at the FRONT end; measured on a built v8 board):
 ```
             BACK (honeycomb wall)
        Pico-side row     wall-side row (latch)
@@ -81,12 +82,13 @@ the 12V, 5V and 3.3V pins read about 0 V. PCB v10 / v11 had this picture upside 
 
 ---
 
-## Controller board (PCB v12) – front header row
-Top view, front edge (open side) towards you, left to right (one empty hole between connectors):
+## Controller board (PCB v13) – front header row
+Top view, front edge (open side) towards you, left to right:
 ```
-   J1 button        J2      J4 → J4003      J3 second fan
-[ LED+  C  GND ] _ [ TPM ] _ [ T  P ] _ [ PWM TACH 12V GND ]
-                                                         ^ fan plug's GND wire (black) on this end
+J6 buzzer
+ [ o ]        J1 button        J2      J4 → J4003      J3 second fan
+ [ o ]     [ LED+  C  GND ] _ [ TPM ] _ [ T  P ] _ [ PWM TACH 12V GND ]
+                                                                    ^ fan plug's GND wire (black) on this end
 ```
 | Header | Pin | Goes to |
 |---|---|---|
@@ -96,12 +98,13 @@ Top view, front edge (open side) towards you, left to right (one empty hole betw
 | J2 | TPM | BC-250 TPMS1 pin 9 (→ R3 220 Ω → Pico GP2) |
 | J4 | T | BC-250 J4003 **F2T** (wired to J3 TACH) |
 | J4 | P | BC-250 J4003 **F2P** (wired to J3 PWM) |
+| J6 | both pins | buzzer S and −, either way round (Pico GP18 / GP19); the module's middle pin stays empty. New on v13 |
 | J3 | PWM · TACH · 12V · GND | 4-pin fan wires: blue · green · yellow · black (usual colours) |
 
 A 4-pin fan plug reads GND · 12V · TACH · PWM from its keyed side, so on J3 the **black wire goes to the right
 end** (GND) and the blue PWM wire to the left end.
 
-PCB v9: same order without the gaps (`[LED+ C GND][TPM][T P][PWM TACH 12V GND]`).
+PCB v12: the same without J6. PCB v9: also without the gaps (`[LED+ C GND][TPM][T P][PWM TACH 12V GND]`).
 
 ## Test board (perfboard map v16)
 Top view, row 1 = back, col 1 = left:

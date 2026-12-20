@@ -67,7 +67,7 @@ per-version "vN changes" section).
 
 - `pcb/kicad/gen_board.py` generates `bc250_power.kicad_pcb` from the perfboard map (edit the script, not the PCB by
   hand); `check_board.py` (shapely) checks clearances/connectivity; `render_board.py` (KiCad `pcbnew`, cairosvg) makes
-  the PNGs in `pcb/images/`.
+  `top.png` / `bottom.png` and `draw_wiring.py` `wiring.png` in `pcb/images/`.
 - `steamos/install.sh` is run on the BC-250 via `curl … | sudo bash` from the `master` branch on GitHub, so changes
   there go live on push. It installs into `/etc` (logind power key, `powerkey.py` listener, udev rule `/dev/bc250`,
   `bc250` command, SSH keep-awake, monitor service). `bc250-steamos-setup.sh` is the full SteamOS setup and calls it.

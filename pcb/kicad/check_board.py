@@ -12,8 +12,8 @@ for name, x, y, size, drill, net in geo["pads"]:
 for i, (net, w, pts, lay) in enumerate(geo["traces"]):
     for j, (a, b) in enumerate(zip(pts, pts[1:])):
         items.append((f"trace{i}.{j}({net})", net, LineString([a, b]).buffer(w / 2, 16), False, lay))
-for k, (x, y) in enumerate(geo["mount"]):
-    items.append((f"H{k+1}", "#HOLE", Point(x, y).buffer(1.6, 32), True, "*"))
+for k, (x, y, r) in enumerate(geo["mount"]):
+    items.append((f"H{k+1}", "#HOLE", Point(x, y).buffer(r, 32), True, "*"))
 
 errors = 0
 for (n1, net1, s1, _, l1), (n2, net2, s2, _, l2) in itertools.combinations(items, 2):

@@ -58,6 +58,17 @@ hardware yet.
 - Removed: the Wi-Fi modes "Always" and "Only when I turn it on" (now automatic; off only in Decky), Wi-Fi on / off by holding
   buttons on a controller, `logport`, the debug output on pin GP0.
 
+## PCB v13 — 2026-12-20
+- **New: header J6 for the buzzer** (KY-006: S and −, either way round) at the front left, to GP18 and GP19. No wires to solder under
+  the board any more.
+- **New: capacitors C1 (100 µF) and C2 (100 nF)** on the Pico's supply: they bridge very short dips and take away noise.
+- **New: fuse F1** (resets by itself) in the fan's 12 V: a short in the fan cable can't overload the board. It must be fitted, or the fan
+  gets no power.
+- **The fan connector can be a real 4-pin fan header** now, which fits only one way round. It moved 2 mm left for that.
+- The connectors have their names printed next to them: BUTTON, TPM 9, J4003, FAN, BUZZER.
+- Same size and same screw holes as v12.
+- Checked with KiCad and the clearance script, not built yet.
+
 ## v12.5.3 — 2026-12-20
 - Wi-Fi page: "Network" now opens a list with the same signal bars as on the other pages: yours first, then the
   strongest. With many networks it scrolls, here and in the first setup (before: a browser dropdown that could only show the signal as a word).

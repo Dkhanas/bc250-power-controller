@@ -1,4 +1,4 @@
-# Printed board – PCB v12
+# Printed board – PCB v13
 
 | | |
 |---|---|
@@ -7,13 +7,13 @@
 
 **Wiring diagram** (colour-coded nets, dashed = top layer):
 
-![PCB v12 wiring](images/wiring.png)
+![PCB v13 wiring](images/wiring.png)
 
 ## Files
 | File | What |
 |---|---|
-| [`gerbers/bc250_power_gerbers_v12.zip`](gerbers/bc250_power_gerbers_v12.zip) | Upload this to the board maker |
-| [`kicad/`](kicad/) | KiCad 7+ project (`bc250_power.kicad_pro` / `.kicad_pcb`), `gen_board.py` (generates the board), `check_board.py` (clearance / connectivity check), `render_board.py` (makes the images) |
+| [`gerbers/bc250_power_gerbers_v13.zip`](gerbers/bc250_power_gerbers_v13.zip) | Upload this to the board maker |
+| [`kicad/`](kicad/) | KiCad 7+ project (`bc250_power.kicad_pro` / `.kicad_pcb`), `gen_board.py` (generates the board), `check_board.py` (clearance / connectivity check), `render_board.py` and `draw_wiring.py` (make the images) |
 | [`images/`](images/) | The pictures on this page |
 
 **Never use PCB v1–v8, v10 or v11.** v1–v8: ATX rows 4.2 mm apart (the real header is 5.5 mm), no peg holes.
@@ -24,7 +24,7 @@ v10 / v11: ATX pin order mirrored (pin 1 at the back) – 12 V on GND.
 - Grid: hole (col 6, row 1) at x 6.5, y −1.0 mm; 2.54 mm pitch. Derived from perfboard map v16.
 
 ## Ordering
-Upload `gerbers/bc250_power_gerbers_v12.zip` to JLCPCB / PCBWay / Aisler: 2 layers, 1.6 mm, defaults for everything else.
+Upload `gerbers/bc250_power_gerbers_v13.zip` to JLCPCB / PCBWay / Aisler: 2 layers, 1.6 mm, defaults for everything else.
 
 ## ATX header (Molex Mini-Fit Jr 5566-24A2)
 Latch faces the wall, pins 13–24 on the wall side, **pin 1 at the FRONT end, pins 12 / 24 at the back**.
@@ -43,6 +43,20 @@ everything else on it worked): 5 V standby is on the
 All-black modular cables: check with a multimeter (black probe on the PSU case), PSU in standby (mains on, not started).
 Two pins read high: **5VSB (pin 9)** ~5 V, and **PS_ON (pin 16)** ~3–5 V, because the PSU pulls it up. Don't mix them up:
 5VSB is in the Pico-side row (4th from the back), PS_ON in the wall-side / latch row (4th from the front).
+
+## v13 (20 Dec 2026)
+- **J6 buzzer** (front left, col 6 rows 26–27): pins GP19 and GP18 (Pico pins 25 / 24), for the KY-006 module. S and − fit either way
+  round, its middle pin stays empty. Lines on the bottom side, outside the Pico's left pin row.
+- **C1 100 µF / 16 V or more** (electrolytic, Ø 6.3 mm, leads 2.5 mm) and **C2 100 nF** (ceramic, leads 5 mm) between VSYS and GND, in the free
+  middle of the board. C1: **long leg in the hole marked +**, the stripe on the can is −. They cover dips of a few milliseconds and noise.
+- **F1** resettable fuse (PTC, 1.1 A hold, 16 V or more, leads 5 mm, e.g. RUEF110) between ATX pin 10 and the fan's 12 V. **The fan gets no
+  power without it** (or a wire link in its place).
+- **J3** takes a 4-pin fan header (Molex 47053-1000 type, also with the small plastic peg): guide wall toward the back, GND on the right.
+  Plain goldpins still fit. The header moved 1.9 mm left, away from the corner screw, J4 moved 1 mm. TACH runs behind the header now.
+- J1 also takes a 3-pin KF2510 / KK 254 header (same 2.54 mm holes), so the button plug fits only one way round.
+- Names printed at the connectors: BUTTON, TPM 9, J4003, FAN, BUZZER.
+- Outline, screw holes, ATX header, Pico and the rest of the copper are as on v12.
+- Checks: KiCad DRC 0 electrical errors, 0 unconnected pads; clearance / connectivity script 0 errors. Not built yet.
 
 ## v12 (6 Nov 2026)
 - v9's ATX pin order (confirmed with the real PSU cable) with v11's spaced-out front headers.
@@ -69,3 +83,4 @@ Then put the Pico in: VSYS (2nd pin from the USB end, left row) ≈ 4.7 V and 3V
 - v9 (19 Oct): ATX header corrected (5.5 mm rows, peg holes, pin 1 at the front). Pin order later confirmed with the real PSU cable.
 - v10 / v11 (6 Nov): pin 1 at the back + gaps between front headers – **wrong pin order, do not use**.
 - v12 (6 Nov): v9 pin order + v11 gaps.
+- v13 (20 Dec): v12 + buzzer header J6, capacitors C1 / C2, fan fuse F1, room for a real fan header, names at the connectors.
