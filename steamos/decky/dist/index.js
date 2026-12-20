@@ -158,10 +158,14 @@ function Battery({ c }) {
 }
 // Connected first, then by name
 const sorted = (list) => [...list].sort((a, b) => Number(b.conn) - Number(a.conn) || a.name.localeCompare(b.name) || (a.addr < b.addr ? -1 : 1));
-function Tile({ icon, value, unit, hot }) {
+function Tile({ icon, value, unit, hot, label }) {
     const color = hot && value !== null ? (value >= hot ? RED : value >= hot - 10 ? YELLOW : undefined) : undefined;
     return window.SP_REACT.createElement("div", { style: { flex: 1, minWidth: 0, textAlign: "center", padding: "9px 2px 8px", borderRadius: 8, background: "rgba(255,255,255,.07)" } },
-        window.SP_REACT.createElement("div", { style: { fontSize: 14, color: MUTED, height: 18 } }, icon),
+        window.SP_REACT.createElement("div", { style: { fontSize: 14, color: MUTED, height: 18, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } },
+            icon,
+            label && window.SP_REACT.createElement("span", { style: { fontSize: 11 } },
+                " ",
+                label)),
         window.SP_REACT.createElement("div", { style: { fontSize: 17, fontWeight: 700, color, whiteSpace: "nowrap" } },
             value ?? "–",
             window.SP_REACT.createElement("span", { style: { fontSize: 11, fontWeight: 400, color: MUTED } },
@@ -507,11 +511,13 @@ function Content() {
     return (window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
         window.SP_REACT.createElement(DFL.PanelSection, null,
             t && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement("div", { style: { display: "flex", gap: 6, padding: "4px 0 8px" } },
+                window.SP_REACT.createElement("div", { style: { display: "flex", gap: 6, padding: "4px 0 6px" } },
                     window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaThermometerHalf, null), value: t.gpu, unit: "\u00B0C", hot: 85 }),
                     window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaMicrochip, null), value: t.cpu, unit: "\u00B0C", hot: 90 }),
-                    window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaBolt, null), value: t.watt, unit: "W" }),
-                    window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaFan, null), value: t.front, unit: "" }))),
+                    window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaBolt, null), value: t.watt, unit: "W" }))),
+            !!s.fans?.length && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement("div", { style: { display: "flex", gap: 6, padding: "0 0 8px" } }, s.fans.map((f) => window.SP_REACT.createElement("div", { key: f.name, style: { flex: 1, minWidth: 0, display: "flex" } },
+                    window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaFan, null), label: f.name, value: f.rpm, unit: "rpm" }))))),
             cfg.auto_off > 0 && left >= 0 && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: left <= 300 ? RED : YELLOW },
                         window.SP_REACT.createElement(FaPowerOff, null)), label: left <= 60 ? `Turns off in ${left} s` : `Turns off in ${Math.ceil(left / 60)} min`, description: "Press any button to stay on" }))),

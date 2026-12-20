@@ -33,7 +33,8 @@ interface Settings {
 interface Temps { gpu: number | null; cpu: number | null; watt: number | null; front: number | null; back: number | null }
 // step: "" = nothing to do, busy (phase 0-3, see PHASES), ready = the Pico finishes at the next shutdown, done, error; text in words
 interface Update { version: string; latest: string; available: boolean; step: string; text: string; percent: number | null; phase: number | null }
-interface State { update?: Update | null; error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
+interface Fan { name: string; rpm: number }
+interface State { fans?: Fan[]; update?: Update | null; error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
 
 const getState = callable<[with_settings: boolean], State>("get_state");
 const setSetting = callable<[key: string, value: number], boolean>("set_setting");
@@ -79,10 +80,10 @@ function Battery({ c }: { c: Controller }) {
 const sorted = (list: Controller[]) => [...list].sort((a, b) =>
   Number(b.conn) - Number(a.conn) || a.name.localeCompare(b.name) || (a.addr < b.addr ? -1 : 1));
 
-function Tile({ icon, value, unit, hot }: { icon: ReactNode; value: number | null; unit: string; hot?: number }) {
+function Tile({ icon, value, unit, hot, label }: { icon: ReactNode; value: number | null; unit: string; hot?: number; label?: string }) {
   const color = hot && value !== null ? (value >= hot ? RED : value >= hot - 10 ? YELLOW : undefined) : undefined;
   return <div style={{ flex: 1, minWidth: 0, textAlign: "center", padding: "9px 2px 8px", borderRadius: 8, background: "rgba(255,255,255,.07)" }}>
-    <div style={{ fontSize: 14, color: MUTED, height: 18 }}>{icon}</div>
+    <div style={{ fontSize: 14, color: MUTED, height: 18, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{icon}{label && <span style={{ fontSize: 11 }}> {label}</span>}</div>
     <div style={{ fontSize: 17, fontWeight: 700, color, whiteSpace: "nowrap" }}>{value ?? "–"}<span style={{ fontSize: 11, fontWeight: 400, color: MUTED }}> {unit}</span></div>
   </div>;
 }
@@ -397,11 +398,15 @@ function Content() {
     <>
       <PanelSection>
         {t && <PanelSectionRow>
-          <div style={{ display: "flex", gap: 6, padding: "4px 0 8px" }}>
+          <div style={{ display: "flex", gap: 6, padding: "4px 0 6px" }}>
             <Tile icon={<FaThermometerHalf />} value={t.gpu} unit="°C" hot={85} />
             <Tile icon={<FaMicrochip />} value={t.cpu} unit="°C" hot={90} />
             <Tile icon={<FaBolt />} value={t.watt} unit="W" />
-            <Tile icon={<FaFan />} value={t.front} unit="" />
+          </div>
+        </PanelSectionRow>}
+        {!!s.fans?.length && <PanelSectionRow>
+          <div style={{ display: "flex", gap: 6, padding: "0 0 8px" }}>
+            {s.fans.map((f) => <div key={f.name} style={{ flex: 1, minWidth: 0, display: "flex" }}><Tile icon={<FaFan />} label={f.name} value={f.rpm} unit="rpm" /></div>)}
           </div>
         </PanelSectionRow>}
         {cfg.auto_off > 0 && left >= 0 && <PanelSectionRow>

@@ -61,7 +61,7 @@ hardware yet.
 - **Less controller lag:** the Pico stopped for ~3 ms for every log line, and Bluetooth devices nearby made it write several a
   second. It also searches less while a controller is connected, and asks an Xbox controller for a faster link if it is slow.
 - **The Pico gets the console's Wi-Fi by itself** if it has none, also when it is plugged in later.
-- **Decky: new look** (temperatures at the top, battery bars, coloured status) and the Pico's Wi-Fi in one place: does it work, test
+- **Decky: new look** (temperatures and every fan at the top, battery bars, coloured status) and the Pico's Wi-Fi in one place: does it work, test
   it, use the console's Wi-Fi, or **choose another network** from a list and type its password. A message on the TV if it doesn't work.
 - If the Pico is missing or has old firmware, the page, Decky and `bc250 check` say what to do.
 - `steamos/install.sh` lists every check with ✓ or ✗ and ends with one result line. `bc250 check` shows only problems and that line

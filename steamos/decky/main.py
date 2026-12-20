@@ -74,6 +74,35 @@ def temps():
         return None
 
 
+HWMON = os.environ.get("BC250_HWMON", "/sys/class/hwmon")
+FAN_NAMES = {"Pump Fan": "Front", "System Fan #1": "Back"}   # labels on the BC-250's fan chip (as in bc250-monitor)
+_fans_seen = set()   # fans that have spun since the plugin started: a fan stopped for now stays in the list
+
+
+def fans():
+    """Every fan the board reports, read live: [{"name": "Front", "rpm": 1480}, ...]. Headers with nothing plugged in read 0 and stay
+    hidden, so a third fan simply shows up once it is connected."""
+    out = []
+    for path in sorted(glob.glob(os.path.join(HWMON, "hwmon*", "fan*_input"))):
+        try:
+            with open(path) as f:
+                rpm = int(f.read().strip())
+        except (OSError, ValueError):
+            continue
+        if rpm >= 10000:   # tach misread (65535)
+            continue
+        try:
+            with open(path.replace("_input", "_label")) as f:
+                label = f.read().strip()
+        except OSError:
+            label = os.path.basename(path).split("_")[0].replace("fan", "Fan ")
+        if rpm > 0:
+            _fans_seen.add(path)
+        if path in _fans_seen:
+            out.append({"name": FAN_NAMES.get(label, label.replace("System ", "")), "rpm": rpm})
+    return out
+
+
 class AutoOffWarner:
     """Decides when to say on the TV that the Pico will turn the console off, and when to ask the Pico again.
 
@@ -228,7 +257,7 @@ class Plugin:
 
     async def get_state(self, with_settings=False):
         status, err = await self._request("GET", "/api/status")
-        out = {"error": err, "status": status, "temps": await asyncio.to_thread(temps)}
+        out = {"error": err, "status": status, "temps": await asyncio.to_thread(temps), "fans": await asyncio.to_thread(fans)}
         out["update"], _ = await self._request("GET", "/local/update")
         if with_settings and not err:
             out["settings"], out["error"] = await self._request("GET", "/api/settings")
