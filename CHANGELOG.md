@@ -61,7 +61,8 @@ hardware yet.
 - **Decky: new look** (temperatures at the top, battery bars, coloured status) and the Pico's Wi-Fi in one place: does it work, test
   it, use the console's Wi-Fi, or **choose another network** from a list and type its password. A message on the TV if it doesn't work.
 - If the Pico is missing or has old firmware, the page, Decky and `bc250 check` say what to do.
-- `steamos/install.sh` and `bc250 check` show only problems and one result line (`bc250 check all` = every detail).
+- `steamos/install.sh` lists every check with ✓ or ✗ and ends with one result line. `bc250 check` shows only problems and that line
+  (`bc250 check all` = every check).
 - Wi-Fi page: with the console on, a new network is tried first and saved only if it works.
 - The main page always shows the Pico's Wi-Fi: connected, ready (console on), or in red what is wrong.
 - Theme button: **System**, Light or Dark.

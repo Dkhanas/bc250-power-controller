@@ -84,7 +84,7 @@ DECKY_PLUGINS="$USER_HOME/homebrew/plugins"
 PLUGIN_FILES="plugin.json package.json main.py dist/index.js"
 PATH_LINE='[ -d /etc/bc250 ] && case ":$PATH:" in *:/etc/bc250:*) ;; *) PATH="$PATH:/etc/bc250" ;; esac   # bc250 power controller'
 
-DETAILS=""; [ "${2:-}" = all ] && DETAILS=1   # check all
+DETAILS=""; { [ "$ACTION" = install ] || [ "${2:-}" = all ]; } && DETAILS=1   # installing, or check all: every line
 PROBLEMS=0
 ok()   { [ -z "$DETAILS" ] || printf '  \033[32m✓\033[0m %s\n' "$*"; }
 info() { [ -z "$DETAILS" ] || printf '  - %s\n' "$*"; }
