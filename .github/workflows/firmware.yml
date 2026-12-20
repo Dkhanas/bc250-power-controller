@@ -74,8 +74,13 @@ jobs:
             echo "::error::firmware/CMakeLists.txt says $FWV, release is $TAG. Set BC250_FW_MAJOR/MINOR/PATCH first."
             exit 1
           fi
-          cp firmware/build/bc250_power.uf2 "bc250_power_${TAG}.uf2"
-          FILES=("bc250_power_${TAG}.uf2")
+          # v12.6: the Update button takes the Pico's firmware from this folder of the tag
+          if [ ! -f "firmware/release/bc250_power_${TAG}.uf2" ]; then
+            echo "::error::firmware/release/bc250_power_${TAG}.uf2 is missing. Add it, then run again."
+            exit 1
+          fi
+          cp "firmware/release/bc250_power_${TAG}.uf2" .
+          FILES=("bc250_power_${TAG}.uf2" steamos/BC-250-Setup.desktop)
           if gh release view "$TAG" >/dev/null 2>&1; then
             # Release exists: replace its files and notes
             gh release upload "$TAG" "${FILES[@]}" --clobber

@@ -1,13 +1,30 @@
 # Console side: one-time setup (SteamOS, Bazzite, CachyOS ...)
 
-One command on the BC-250 sets up everything the power controller needs from the system. If you use
-`bc250-steamos-setup.sh`, it runs this for you (local copy by default, `--pico-online` for this GitHub version). In Desktop Mode open Konsole
-(or connect over SSH) and paste:
+**Easiest:** download [BC-250 Setup](https://github.com/Dkhanas/bc250-power-controller/releases/latest/download/BC-250-Setup.desktop)
+on the console (Desktop Mode) and double-click it. It asks for what it needs and suggests one of:
+
+| | For |
+|---|---|
+| 1 Power button, controllers and phone page | a console that already works; also to update |
+| 2 Everything from scratch | a freshly installed SteamOS: runs `bc250-steamos-setup.sh all`, goes on after each restart |
+| 3 Repair after a SteamOS update | runs `bc250-steamos-setup.sh post-update` |
+
+For 2 and 3 the console needs a cable or an old Wi-Fi stick, because the driver for its own Wi-Fi isn't there yet. The graphics
+toolkit still asks its own questions; the answers are shown.
+
+**Or one command** for number 1, in Konsole or over SSH:
 ```
 curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash
 ```
-`sudo` needs a password: set one once with `passwd` if you have none. The last line says if everything works, or what to do.
+The last line says if everything works, or what to do.
 
+## Updates
+**Update** in the Decky panel, or `bc250 update`: installs the newest GitHub release (`bc250-update.sh`, runs as root, only your user can
+start it). The Pico's firmware (`firmware/release/`) goes over USB into its free slot and starts when the console goes off; if it
+doesn't run, the Pico goes back by itself. `install.sh` from a clone (`git pull`) does the same. Going back to the previous firmware on
+the phone page stays: the same version isn't sent again.
+
+## What it installs
 Everything goes into `/etc` (plus one line in `~/.bashrc` on SteamOS, or the link `/usr/local/bin/bc250` elsewhere), which
 system updates keep. Pico firmware updates don't
 touch it. So it's a one-time step; run the same command again to update it.
@@ -65,6 +82,7 @@ bc250 net              network status
 bc250 bt-restart       restart Bluetooth
 bc250 clear            clear the log
 bc250 send TEXT        any other log-port command
+bc250 update           install the newest version (console and Pico)
 bc250 check            is everything set up? (bc250 check all = every detail)
 ```
 
@@ -98,6 +116,9 @@ used", sounds and the Pico's Wi-Fi. It asks the `bc250-page` service, which talk
 **Phone page:** says if the Pico's Wi-Fi works. **Test connection** tries it; if it doesn't work, the button is **Use this console's
 Wi-Fi**. **Choose another Wi-Fi** shows a list: pick one, type its password. A network is saved only if it works. If the Pico's Wi-Fi
 doesn't work, a message on the TV says so once after a start.
+
+**Update:** appears when there is a new version (the console looks every 6 hours and at every start; **Check for updates** at the bottom of the panel looks now). The panel then shows the steps (download, console, Pico, Pico restarts). The console
+stays on; the controllers stop for about 20 seconds at the last step, then press their middle button.
 
 **Turn off when not used:** the top of the panel shows the time left, and a message appears on the TV **10, 5 and 1 minute**
 before the console turns off, also over a game. Any controller button keeps it on. Game Mode only, not in Desktop Mode.

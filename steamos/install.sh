@@ -37,6 +37,9 @@
 #      "Use this console's Wi-Fi" for the Pico (reads the password of the Wi-Fi in use; root, started on demand):
 #      /etc/bc250/bc250-wifi-read.py + /etc/systemd/system/bc250-wifi.socket, bc250-wifi@.service
 #      A Pico without a saved network gets the console's Wi-Fi from this service, whenever it is plugged in.
+#   9. Updates: the Pico's firmware (firmware/release) goes to /etc/bc250/firmware.uf2; the service of part 8 sends it to a Pico
+#      that has an older one. The Update button in the Decky panel / `bc250 update` install the newest GitHub release:
+#      /etc/bc250/bc250-update.sh + /etc/systemd/system/bc250-update.socket, bc250-update@.service
 set -e
 ACTION="${1:-install}"
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
@@ -63,7 +66,11 @@ WIFI_SOCKET_UNIT=/etc/systemd/system/bc250-wifi.socket
 WIFI_READ_UNIT=/etc/systemd/system/bc250-wifi@.service
 PAGE_SOCK=/run/bc250-page/sock
 FIREWALL_NOTE="$D/firewall"   # what we opened, so that remove closes only that
-REPO_RAW=https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master
+UPDATE_SOCKET_UNIT=/etc/systemd/system/bc250-update.socket
+UPDATE_UNIT=/etc/systemd/system/bc250-update@.service
+REPO_URL="${BC250_REPO_URL:-https://github.com/Dkhanas/bc250-power-controller}"
+HERE=""   # our folder in the repo; empty when only this file was downloaded (curl | bash)
+if [ -f "$0" ] && [ -f "$(dirname "$0")/decky/main.py" ]; then HERE="$(cd "$(dirname "$0")" && pwd)"; fi
 SETTLE=systemd-udev-settle.service
 GOV_DROPIN_DIR=/etc/systemd/system/cyan-skillfish-governor-smu.service.d
 GOV_DROPIN="$GOV_DROPIN_DIR/bc250-boot.conf"
@@ -86,7 +93,7 @@ todo() { printf '  \033[33m→\033[0m %s\n' "$*"; }
 
 # ------------------------------------------------------------------ check
 do_check() {
-    local pico="" _
+    local pico="" have want _
     [ -z "$DETAILS" ] || echo "BC-250 power controller - console side ($OS_NAME):"
     if [ "$(systemctl is-enabled sleep.target 2>/dev/null || true)" = masked ]; then ok "sleep masked"
     else bad "sleep not masked (the power key could put the board to sleep, and sleep froze it)"; fi
@@ -117,7 +124,13 @@ do_check() {
             sleep 1
         done
         case "$pico" in
-            *'"hosts"'*) ok "the Pico answers, phone page at http://bc250.local" ;;
+            *'"hosts"'*)
+                ok "the Pico answers, phone page at http://bc250.local"
+                have="$(sed -n 's/.*"version":"\(v[0-9.]*\)","fw".*/\1/p' <<< "$pico")"
+                want="$(cat "$D/version" 2>/dev/null || true)"
+                if [ -n "$have" ] && [ -n "$want" ] && [ "$(printf '%s\n' "$have" "$want" | sort -V | tail -n1)" != "$have" ]; then
+                    todo "The Pico gets its new firmware now (about a minute). Controllers stop for about 20 seconds then."
+                fi ;;
             "")          bad "phone page service doesn't answer (journalctl -u bc250-page -n 20)" ;;
             *)           todo "$pico"; todo "After that you don't need to run this again, the rest happens by itself." ;;
         esac
@@ -165,7 +178,7 @@ do_check() {
 
 # ------------------------------------------------------------------ remove
 do_remove() {
-    systemctl disable --now bc250-busy bc250-powerkey bc250-monitor bc250-page bc250-wifi.socket >/dev/null 2>&1 || true
+    systemctl disable --now bc250-busy bc250-powerkey bc250-monitor bc250-page bc250-wifi.socket bc250-update.socket >/dev/null 2>&1 || true
     if is_steamos; then systemctl unmask "$SETTLE" >/dev/null 2>&1 || true; fi
     systemctl disable bc250-splash-hold >/dev/null 2>&1 || true
     systemctl --global disable bc250-tv-wake.service >/dev/null 2>&1 || true
@@ -174,6 +187,8 @@ do_remove() {
     rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
     firewall_close
     rm -f "$PAGE_UNIT" "$WIFI_SOCKET_UNIT" "$WIFI_READ_UNIT" "$D/bc250-page.py" "$D/bc250-wifi-read.py"
+    rm -f "$UPDATE_SOCKET_UNIT" "$UPDATE_UNIT" "$D/bc250-update.sh" "$D/firmware.uf2" "$D/version"
+    rm -rf /var/lib/bc250-page
     rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" \
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
     if [ "$(readlink "$CMD_LINK" 2>/dev/null || true)" = "$D/bc250" ]; then rm -f "$CMD_LINK"; fi
@@ -191,46 +206,55 @@ do_remove() {
 }
 
 # ------------------------------------------------------------------ Decky plugin
-# From the repo folder next to this script, else from GitHub. Decky is restarted only if something changed.
+# Decky is restarted only if something changed.
 install_plugin() {
     [ -d "$DECKY_PLUGINS" ] || return 0
-    local f src="" tmp="" changed=0
-    if [ -f "$0" ] && [ -f "$(dirname "$0")/decky/dist/index.js" ]; then
-        src="$(dirname "$0")/decky"
-    else
-        tmp="$(mktemp -d)"
-        src="$tmp"
-        for f in $PLUGIN_FILES; do
-            mkdir -p "$(dirname "$src/$f")"
-            curl -fsSL "https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/decky/$f" -o "$src/$f" || {
-                todo "Decky plugin not updated (no internet?). Run this again later."
-                rm -rf "$tmp"
-                return 0
-            }
-        done
-    fi
+    local f changed=0
     for f in $PLUGIN_FILES; do
-        cmp -s "$src/$f" "$DECKY_PLUGINS/bc250/$f" && continue
-        install -D -m 644 "$src/$f" "$DECKY_PLUGINS/bc250/$f"
+        cmp -s "$HERE/decky/$f" "$DECKY_PLUGINS/bc250/$f" && continue
+        install -D -m 644 "$HERE/decky/$f" "$DECKY_PLUGINS/bc250/$f"
         changed=1
     done
-    [ -z "$tmp" ] || rm -rf "$tmp"
     if [ "$changed" = 1 ]; then systemctl try-restart plugin_loader >/dev/null 2>&1 || true; fi
 }
 
-# ------------------------------------------------------------------ phone page (part 8)
-# A script of ours next to this one, else from GitHub -> $D. Keeps the old one if the download fails.
-install_script() {
-    if [ -f "$0" ] && [ -f "$(dirname "$0")/$1" ]; then
-        [ "$(dirname "$0")/$1" -ef "$D/$1" ] || install -m 755 "$(dirname "$0")/$1" "$D/$1"
-    elif curl -fsSL "$REPO_RAW/steamos/$1" -o "$D/$1.new"; then
-        chmod 755 "$D/$1.new"
-        mv "$D/$1.new" "$D/$1"
-    else
-        rm -f "$D/$1.new"
-        [ -f "$D/$1" ]
+# ------------------------------------------------------------------ updates (part 9)
+install_updates() {
+    local fw
+    install -m 755 "$HERE/bc250-update.sh" "$D/bc250-update.sh"
+    fw="$(find "$HERE/../firmware/release" -maxdepth 1 -name 'bc250_power_v*.uf2' 2>/dev/null | sort -V | tail -n1)"
+    if [ -n "$fw" ]; then
+        install -m 644 "$fw" "$D/firmware.uf2"
+        basename "$fw" .uf2 | sed 's/^bc250_power_//' > "$D/version"
+        chmod 644 "$D/version"
     fi
+    cat > "$UPDATE_SOCKET_UNIT" <<EOF
+[Unit]
+Description=BC-250: start an update (only for $USER_NAME)
+
+[Socket]
+ListenStream=/run/bc250-update.sock
+SocketUser=$USER_NAME
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=sockets.target
+EOF
+    cat > "$UPDATE_UNIT" <<'EOF'
+[Unit]
+Description=BC-250: install the newest release
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/bin/bash /etc/bc250/bc250-update.sh
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+EOF
 }
+
+# ------------------------------------------------------------------ phone page (part 8)
 # Distros with a running firewall: let the home network reach the page
 firewall_open() {
     local s
@@ -261,10 +285,7 @@ firewall_close() {
     rm -f "$FIREWALL_NOTE"
 }
 install_page() {
-    if ! install_script bc250-page.py || ! install_script bc250-wifi-read.py; then
-        bad "phone page not installed (download failed)"
-        return 0
-    fi
+    install -m 755 "$HERE/bc250-page.py" "$HERE/bc250-wifi-read.py" "$D/"
     # After= : at shutdown units stop in the opposite order, so the network is still there while the page moves to the Pico
     cat > "$PAGE_UNIT" <<EOF
 [Unit]
@@ -279,6 +300,7 @@ NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 RuntimeDirectory=bc250-page
+StateDirectory=bc250-page
 ExecStart=/usr/bin/python3 /etc/bc250/bc250-page.py
 TimeoutStopSec=20
 Restart=always
@@ -451,6 +473,7 @@ bc250 net              network status
 bc250 bt-restart       restart Bluetooth (controllers drop for a few seconds)
 bc250 clear            clear the log
 bc250 send TEXT        send any log-port command
+bc250 update           install the newest version (console and Pico)
 bc250 check            is everything set up? (sudo; bc250 check all = every detail)
 
 bc250 temps            temperatures, fans, GPU clock, free memory now
@@ -491,7 +514,22 @@ awake() {
     else echo "Awake: off"; fi
     bash /etc/bc250/bc250-busy.sh status
 }
+update() {
+    local f=/run/bc250-update/status last="" now
+    ask -m 20 -X POST http://bc250/local/update >/dev/null || exit 1
+    sleep 1
+    while true; do
+        now=$(cat "$f" 2>/dev/null)
+        [ "$now" = "$last" ] || { case "$now" in done) ;; *) echo "${now#error }" ;; esac; last=$now; }
+        case "$now" in
+            done) echo "Installed. The Pico follows in about a minute and finishes when you turn the console off."; return ;;
+            error*) exit 1 ;;
+        esac
+        sleep 1
+    done
+}
 case "${1:-}" in
+    update)     update ;;
     awake)      awake "${2:-}" ;;
     log)        ask -N http://bc250/local/log ;;
     status|s)   LINES_OUT=1 send s ;;
@@ -510,14 +548,7 @@ case "${1:-}" in
 esac
 EOF
     chmod 755 "$D/bc250"
-    # keep a copy for `bc250 check`: from the file we run from, or (curl | bash) from GitHub
-    if [ -f "$0" ] && grep -q 'do_check()' "$0" 2>/dev/null; then
-        [ "$0" -ef "$D/install.sh" ] || { cp "$0" "$D/install.sh.new" && mv "$D/install.sh.new" "$D/install.sh"; }
-    else
-        curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh \
-            -o "$D/install.sh" 2>/dev/null || true
-    fi
-    chmod 644 "$D/install.sh" 2>/dev/null || true
+    install -m 644 "$HERE/install.sh" "$D/install.sh"   # for `bc250 check`
     if ! is_steamos && { [ ! -e "$CMD_LINK" ] || [ "$CMD_LINK" -ef "$D/bc250" ]; } &&
        mkdir -p "$(dirname "$CMD_LINK")" 2>/dev/null && ln -sfn "$D/bc250" "$CMD_LINK" 2>/dev/null; then
         :
@@ -1066,10 +1097,12 @@ RestartSec=10
 WantedBy=multi-user.target
 EOF
     if is_steamos; then steamos_startup; fi   # 6.
-    install_page   # 8.
+    install_page      # 8.
+    install_updates   # 9.
 
     systemctl daemon-reload
-    systemctl enable bc250-busy bc250-powerkey bc250-monitor bc250-page bc250-wifi.socket >/dev/null 2>&1 || true
+    systemctl enable bc250-busy bc250-powerkey bc250-monitor bc250-page bc250-wifi.socket bc250-update.socket >/dev/null 2>&1 || true
+    systemctl start bc250-update.socket || true   # not restarted: this may be running from it
     systemctl restart bc250-busy bc250-powerkey bc250-monitor
     systemctl kill -s HUP systemd-logind 2>/dev/null || true   # re-read logind.conf.d
     udevadm control --reload 2>/dev/null || true
@@ -1080,8 +1113,24 @@ EOF
     do_check
 }
 
+# Only this file was downloaded (curl ... | sudo bash): get the rest too and run that one
+download_and_install() {
+    local dir rc=0
+    dir="$(mktemp -d)"
+    echo "Downloading ..."
+    if curl -fsSL "$REPO_URL/archive/refs/heads/master.tar.gz" | tar xz -C "$dir" --strip-components=1 &&
+       [ -f "$dir/steamos/decky/main.py" ]; then
+        bash "$dir/steamos/install.sh" </dev/null || rc=$?
+    else
+        echo "The download failed. Is there an internet connection? Try again."
+        rc=1
+    fi
+    rm -rf "$dir"
+    return "$rc"
+}
+
 case "$ACTION" in
-    install) do_install ;;
+    install) if [ -n "$HERE" ]; then do_install; else download_and_install; fi ;;
     check)   do_check ;;
     remove)  do_remove ;;
     *)       echo "usage: install.sh [install|check|remove]"; exit 1 ;;

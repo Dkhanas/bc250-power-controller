@@ -36,6 +36,7 @@ typedef struct {
 // Provided by main.c
 void app_get_status(app_status_t* s);
 void app_request(net_req_t r);
+void app_restart_soon(void);   // v12.6: the Pico restarts in a moment, with the console on: disconnects the controllers
 void app_note_use(void);   // v11: the console counts as "used" now (web page used, `busy` from the BC-250) - auto-off
 
 void app_note_ready(void); // v12.5: `ready` from the BC-250: network and SSH are up

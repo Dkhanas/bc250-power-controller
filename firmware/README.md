@@ -21,7 +21,7 @@ over USB**; after that, updates come from the page.
 Fallback, if the automatic set-up ever fails (log: `staying without slots`): copy `bc250_partition_table.uf2` from
 `firmware/build/` first, wait for the drive to come back, then the firmware file.
 
-**From the page** (v9 or newer already installed with the layout above): console off, open **Settings → Firmware**,
+**From the page** (v9 or newer already installed with the layout above; up to v12.5 the console must be off): open **Settings → Firmware**,
 choose the new `bc250_power_vX.Y.Z.uf2`, tap **Update firmware**. Details in the v9 section below.
 
 ## What it does
@@ -123,7 +123,7 @@ publishes a **Release** with the `.uf2` file (`bc250_power_v12.0.0.uf2`; up to v
 
 **Version numbers (from v12.0.0): `vMAJOR.MINOR.PATCH`** - set `BC250_FW_MAJOR` / `_MINOR` / `_PATCH` in
 `CMakeLists.txt`, add a `## vX.Y.Z — <date>` section to the CHANGELOG, tag `vX.Y.Z`.
-- **MAJOR** – a big release (new hardware support, something that changes how it's used): v13.0.0
+- **MAJOR** – a big release (new hardware support, something that changes how it's used): v12.6.0
 - **MINOR** – new features or settings, nothing breaks: v12.1.0
 - **PATCH** – fixes only: v12.0.1
 
@@ -360,7 +360,7 @@ password you only found out by waiting 5 minutes for `BC250-setup` to come back.
 **Settings → Firmware** shows the running version and its slot (A or B). Choose a `.uf2` file from a GitHub
 Release, tap **Update firmware**:
 1. The file is sent to the Pico (progress bar) and written into the **other slot** while the current firmware keeps
-   running. The console must be **off**: the Pico restarts at the end, and that would cut the PSU.
+   running. The console can stay on from v12.6 (older firmware: it must be off, the restart would cut the PSU).
 2. The Pico restarts into the new firmware (about 20 s). The page waits and then shows **Updated to vX ✓**.
 3. The new firmware starts **on trial**. It keeps itself only once it has run for 10 s with Bluetooth working
    (`OTA_BUY_AFTER_MS`). If it hangs, crashes or Bluetooth doesn't come up within 60 s (`OTA_BUY_DEADLINE_MS`), the
@@ -628,7 +628,7 @@ air time.
 - Result on the real Pico: a 1.6 MB upload in ~9 s (~180 KB/s), no freezes.
 - An upload connection now waits 15 s (was 5 s) without data before giving up, and logs `update: no data for 15 s`.
 
-**Known issue (not fixed):** after a page update the Pico logs `installed over USB - kept` instead of `started on
+**Known issue (fixed in v12.6):** after a page update the Pico logs `installed over USB - kept` instead of `started on
 trial`: the marker the old firmware leaves in watchdog scratch 3 doesn't survive the bootrom's reboot into the new
 slot. So a page update is kept at once. A firmware that crashes at start-up still goes back by itself (the bootrom's
 trial watchdog, seen with v11 → v12); one that starts but whose Bluetooth doesn't work is not rolled back. Also the
@@ -695,6 +695,17 @@ everything works as in v12.5.
   the page shows "Not responding", so you can force it off from the phone. Log: `page: lost the SteamOS page ...`.
 - **Test connection / new network over USB:** joins, tries google.com (`USB_TEST_HOST`), and SteamOS opens the Pico's page. A new
   network is saved only if joining works. The search for networks also works while Wi-Fi is off.
+- **Firmware over USB while the console is on:** `POST /api/fw_begin` (len), `fw_data` (off, d = base64url, 768 bytes), `fw_end` (ver), only
+  from programs on the console. It goes into the free slot. With `now=1` the Pico restarts into it right away (answer `"live":true`),
+  else, or if that firmware can't keep the console on, `OTA_STAGED_DELAY_MS` after the console went off (`fw.staged` in `/api/status`).
+  If the console goes off half way, nothing is installed.
+- **The console stays on while the Pico restarts:** the RP2350 can latch a pin (pad isolation). PS_ON (GP15) is latched before the
+  restart (`app_before_restart()` in `main.c`) and holds its level through every reset of the chip; only a power cut clears it. The new
+  firmware finds a mark in POWMAN scratch 1, takes over as "running" and lets the latch go only after its trial, so a crash during
+  the trial doesn't cut the power either. Only for firmware that contains `BC250-POWER-KEEPS-CONSOLE-ON-1`. "Go back" still needs
+  the console off. Log: `the console stayed on during the restart`.
+- **Trial after a page update works now.** The mark for it was in watchdog scratch 3, which the bootrom overwrites; it is in POWMAN
+  scratch 0 now.
 - **Wi-Fi modes:** Automatic / Off. **Home Assistant is hidden** and doesn't run; saved broker settings stay
   (`FEATURE_HOME_ASSISTANT` in `src/config.h`).
 - **Theme button:** System / Light / Dark.

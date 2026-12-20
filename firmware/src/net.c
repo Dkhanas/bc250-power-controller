@@ -69,6 +69,8 @@ static char pico_ip[16];           // the Pico's last address, for the same reas
 static uint32_t page_at;           // last sign of life
 static bool page_seen;             // since the console was switched on
 static bool page_lost_logged;
+static struct hconn* up_conn;      // the connection uploading a firmware (one at a time)
+static uint32_t console_off_at;    // for a firmware that waits for the console to go off (up_task)
 static bool stopping;              // shutdown under way
 static uint32_t bye_until, prepare_until;   // 0 = no
 static void ctest_abort(const char* why);
@@ -107,6 +109,8 @@ void net_console_state(bool on, bool stop) {
     if (stop || on != console_on) ctest_abort("the console is shutting down");
     stopping = stop;
     if (on != console_on) {
+        console_off_at = now_ms_net();
+        if (!on && !up_conn) ota_cancel();   // half a firmware over USB: the console is gone
         page_seen = page_lost_logged = false;
         bye_until = prepare_until = 0;
     }
@@ -957,7 +961,7 @@ static void settings_apply(const char* body, char* msg, int mn) {
 
 // ================================================================== tiny HTTP server (lwIP raw API)
 #define HTTP_CONNS 3
-typedef struct {
+typedef struct hconn {
     struct tcp_pcb* pcb;
     char req[1280];
     uint16_t len;
@@ -979,7 +983,6 @@ typedef struct {
 } hconn_t;
 static hconn_t hc[HTTP_CONNS];
 
-static hconn_t* up_conn;        // the connection uploading a firmware (one at a time)
 static uint32_t reboot_at;      // restart into the new firmware then (0 = no)
 static bool reboot_back;        // v11: ... or go back to the previous firmware
 
@@ -1195,7 +1198,74 @@ static int diag_json(char* b, int n) {
                     (h.gave_up || s.bt_dead) ? "true" : "false", warn);
 }
 
+// v12.6: a firmware arrived completely: restart into it now (true), or once the console is off. With the console on only if it
+// is fully up and the new firmware keeps it on.
+static bool up_finish(uint32_t t, const char* version) {
+    app_status_t st;
+    app_get_status(&st);
+    if (console_on && (strcmp(st.state, "RUNNING") != 0 || !ota_live())) {
+        ota_stage(version);
+        return false;
+    }
+    if (console_on) {
+        printf("bc250: update: restarting into it, the console stays on\n");
+        app_restart_soon();
+    }
+    reboot_at = t + 1500 ? t + 1500 : 1;   // let the page get the answer first
+    return true;
+}
+
 static char resp[3072];   // response buffer (lwIP callbacks run one at a time; keeps it off the small stack)
+
+// ---- v12.6: firmware from SteamOS over USB (bc250-page service), in pieces: fw_begin len=N, fw_data off=N&d=BASE64URL ...,
+// fw_end ver=vX.Y.Z&now=1. Into the free slot while everything goes on. now=1: starts right away, the console stays on
+// (answer "live":true); without it, or if that firmware can't: once the console is off (ota_stage).
+static uint32_t usb_fw_got;
+static int b64_val(char ch) {
+    return ch >= 'A' && ch <= 'Z' ? ch - 'A' : ch >= 'a' && ch <= 'z' ? ch - 'a' + 26 : ch >= '0' && ch <= '9' ? ch - '0' + 52
+           : ch == '-' ? 62 : ch == '_' ? 63 : -1;
+}
+static void h_usb_fw(hconn_t* c, const char* what, const char* body) {
+    static char d[1100];
+    static uint8_t raw[824];
+    char v[20] = "", now[4] = "", err[200] = "";
+    bool ok = false, live = false;
+    if (up_conn || reboot_at) {
+        snprintf(err, sizeof(err), "another update is running");
+    } else if (strcmp(what, "begin") == 0) {
+        form_get(body, "len", v, sizeof(v));
+        ota_cancel();   // a broken-off one
+        usb_fw_got = 0;
+        ok = ota_begin((uint32_t)strtoul(v, NULL, 10), err, sizeof(err)) == 0;
+    } else if (strcmp(what, "data") == 0) {
+        form_get(body, "off", v, sizeof(v));
+        form_get(body, "d", d, sizeof(d));
+        uint32_t off = (uint32_t)strtoul(v, NULL, 10), n = 0, acc = 0;
+        int bits = 0;
+        for (const char* p = d; *p; p++) {
+            int x = b64_val(*p);
+            if (x < 0 || n >= sizeof(raw)) break;
+            acc = acc << 6 | (uint32_t)x;
+            if ((bits += 6) >= 8) raw[n++] = (uint8_t)(acc >> (bits -= 8));
+        }
+        if (n && off + n == usb_fw_got) ok = true;   // sent again because our answer got lost
+        else if (!n || off != usb_fw_got) snprintf(err, sizeof(err), "piece out of order");
+        else if (ota_write(raw, n, err, sizeof(err)) == 0) {
+            usb_fw_got += n;
+            ok = true;
+        }
+    } else if (strcmp(what, "end") == 0) {
+        form_get(body, "ver", v, 16);
+        ok = strcmp(v, "new") == 0 || (v[0] == 'v' && strspn(v + 1, "0123456789.") == strlen(v + 1));
+        if (!ok) snprintf(err, sizeof(err), "no version");
+        else if (ota_end(err, sizeof(err))) ok = false;
+        else if (form_get(body, "now", now, sizeof(now)) && now[0] == '1') live = up_finish(now_ms_net(), v);
+        else ota_stage(v);
+    }
+    char js[220];
+    json_str(js, sizeof(js), ok ? "" : err);
+    h_send(c, ok ? 200 : 409, "application/json", resp, snprintf(resp, sizeof(resp), "{\"ok\":%s,\"live\":%s,\"msg\":%s}", ok ? "true" : "false", live ? "true" : "false", js));
+}
 
 static void h_handle(hconn_t* c) {
     bool ap_on_ = ap_on;
@@ -1286,6 +1356,10 @@ static void h_handle(hconn_t* c) {
     bool open_ok = ap_on && (strcmp(path, "/api/settings") == 0 || strcmp(path, "/api/wifi_test") == 0) && !settings.ssid[0];
     if (!open_ok && !c->local && !pin_ok(c->req)) {
         h_send(c, 403, "text/plain", "PIN required", 12);
+        return;
+    }
+    if (c->local && strncmp(path, "/api/fw_", 8) == 0) {
+        h_usb_fw(c, path + 8, body);
         return;
     }
     if (settings_get) {
@@ -1475,7 +1549,7 @@ static void up_start(hconn_t* c, struct pbuf* p, uint16_t n, const char* end) {
     if (!pin_ok(c->req)) code = 403, snprintf(err, sizeof(err), "PIN required");
     else if (ap_on && !settings.pin[0])
         code = 403, snprintf(err, sizeof(err), "Not over the open setup Wi-Fi: connect the Pico to your network first");
-    else if (st.psu) code = 409, snprintf(err, sizeof(err), "Switch the console off first (the Pico restarts after an update)");
+    else if (st.psu && strcmp(st.state, "RUNNING") != 0) code = 409, snprintf(err, sizeof(err), "The console is starting or shutting down. Try again in a minute");
     else if (up_conn) code = 409, snprintf(err, sizeof(err), "another update is running");
     else if (len <= 0) code = 400, snprintf(err, sizeof(err), "empty upload");
     else if (ota_begin((uint32_t)len, err, sizeof(err))) code = 400;
@@ -1499,6 +1573,14 @@ static void up_start(hconn_t* c, struct pbuf* p, uint16_t n, const char* end) {
 }
 
 static void up_task(uint32_t t) {
+    if (ota_staged() && !console_on && !up_conn && !reboot_at && ms_since(t, console_off_at) >= OTA_STAGED_DELAY_MS) {
+        printf("bc250: update: console is off - restarting into the new firmware\n");
+        ota_reboot();
+    }
+    if (reboot_at && !reboot_back && stopping) {   // v12.6: the console began to shut down: after that
+        ota_stage("new");
+        reboot_at = 0;
+    }
     if (reboot_at && (int32_t)(t - reboot_at) >= 0) {
         if (reboot_back) ota_rollback_now();   // returns only if the previous firmware went away meanwhile
         else ota_reboot();
@@ -1544,8 +1626,8 @@ static void up_task(uint32_t t) {
     }
     if (c->body_left) return;
     int r = ota_end(err, sizeof(err));
+    if (!r && !up_finish(t, "new")) snprintf(err, sizeof(err), "Firmware received. It starts when you turn the console off.");
     up_reply(c, r ? 400 : 200, err);
-    if (!r) reboot_at = t + 1500 ? t + 1500 : 1;   // let the page get the answer first
 }
 
 static err_t h_sent(void* arg, struct tcp_pcb* pcb, u16_t len) {

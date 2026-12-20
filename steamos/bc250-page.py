@@ -8,10 +8,14 @@ the Pico over USB (/dev/bc250) and the answer back:  phone -> home network -> th
  - On shutdown it says "page bye" and goes on until the Pico is on the Wi-Fi (at most HANDOVER_S).
  - It answers for the name bc250.local, but only while the Pico's Wi-Fi is off.
  - A Pico without Wi-Fi gets this console's, whenever it appears (plugged in later, new firmware ...). Nothing to click.
+ - It keeps the Pico's firmware up to date: install.sh leaves the matching file in FIRMWARE. A Pico with an older one gets it
+   over USB and restarts into it; the console stays on, the controllers are gone for about 20 s. And it tells the Decky panel if there is an update (UPDATE_SOCKET starts it).
  - It is the only reader of the port. The Decky panel and the `bc250` command use it through SOCKET (no PIN needed there).
 Only the Python standard library. Runs as the normal user.
 """
+import base64
 import collections
+import fcntl
 import http.client
 import http.server
 import ipaddress
@@ -30,22 +34,49 @@ import threading
 import time
 import tty
 import urllib.parse
+import urllib.request
 
 PORT = os.environ.get("BC250_PORT", "/dev/bc250")
 HTTP_PORT = int(os.environ.get("BC250_HTTP_PORT", "80"))
 SOCKET = os.environ.get("BC250_SOCKET", "/run/bc250-page/sock")
 WIFI_SOCKET = os.environ.get("BC250_WIFI_SOCKET", "/run/bc250-wifi.sock")   # root helper: the console's own Wi-Fi
+FIRMWARE = os.environ.get("BC250_FIRMWARE", "/etc/bc250/firmware.uf2")     # from install.sh, with its version next to it:
+VERSION = os.environ.get("BC250_VERSION", "/etc/bc250/version")
+STATE = os.path.join(os.environ.get("STATE_DIRECTORY", "/tmp"), "firmware.json")   # how far the Pico's update got
+UPDATE_SOCKET = os.environ.get("BC250_UPDATE_SOCKET", "/run/bc250-update.sock")    # root: bc250-update.sh
+UPDATE_STATUS = os.environ.get("BC250_UPDATE_STATUS", "/run/bc250-update/status")  # what it is doing, one line
+LATEST_URL = os.environ.get("BC250_LATEST_URL", "https://github.com/Dkhanas/bc250-power-controller/releases/latest")
+LOOK_S = 6 * 3600   # for a newer release
 NAME = "bc250.local"
 OLD_FIRMWARE_S = 6  # port there this long, never an answer: firmware before v12.6
 ALIVE_S = 4         # "page ADDRESS" this often; the Pico waits 15 s (PAGE_LOST_MS in config.h)
 POLL_S = 4          # the Pico's log lines wake us earlier when something changes
 HANDOVER_S = 10
+FRESH_S = 900       # a firmware from install.sh this new starts at once, an older one when the console goes off
+WARN_S = 8          # the panel says "controllers stop" this long before they do
+BACK_S = 120        # the Pico has this long to come back with the new firmware
+DONE_S = 120        # "done" stays in the panel
+MAX_FIRMWARE = 4 * 1024 * 1024
 MAX_BODY = 900      # the Pico's line buffer is 1200
 PATH_OK = re.compile(r"/[A-Za-z0-9_./-]{0,46}")
 
 
 def say(*a):
     print(*a, flush=True)
+
+
+def numbers(version):
+    """"v12.6.0" -> (12, 6, 0), () if it isn't one."""
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)", (version or "").strip())
+    return tuple(map(int, m.groups())) if m else ()
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            return f.read().strip()
+    except OSError:
+        return ""
 
 
 class NoAnswer(Exception):
@@ -336,6 +367,238 @@ def my_ip():
         s.close()
 
 
+class Updates:
+    """The Pico's firmware (over USB) and what the Decky panel shows about updates."""
+
+    def __init__(self, app):
+        self.app = app
+        self.latest = ""
+        self.started = time.monotonic()
+        self.step = ""           # "send" = firmware on its way to the Pico (percent), "restart" = the Pico starts it
+        self.percent = 0
+        self.restart_at = self.finished = 0
+        self.failed = ""
+        self.busy = threading.Lock()
+
+    # ---- is there something newer on GitHub?
+    def look(self):
+        try:
+            with urllib.request.urlopen(LATEST_URL, timeout=15) as r:   # leads to .../releases/tag/vX.Y.Z
+                self.latest = r.geturl().rsplit("/", 1)[-1]
+            return True
+        except (OSError, ValueError):
+            return False   # no internet: next time
+
+    def look_forever(self):
+        while True:
+            self.look()
+            time.sleep(LOOK_S if self.latest else 300)
+
+    def start(self):
+        """The Update button: the root helper downloads the release and runs its install.sh."""
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(5)
+                s.connect(UPDATE_SOCKET)
+                s.recv(10)   # "ok" once it runs
+            return True
+        except OSError:
+            return False
+
+    # ---- the Pico's firmware
+    def firmware_state(self):
+        wanted = read(VERSION)
+        try:
+            st = json.loads(read(STATE) or "{}")
+        except ValueError:
+            st = {}
+        return st if st.get("version") == wanted else {"version": wanted, "tries": 0, "done": False}
+
+    def keep(self, st):
+        try:
+            with open(STATE, "w", encoding="utf-8") as f:
+                json.dump(st, f)
+        except OSError as e:
+            say("firmware state:", e)
+
+    def check_pico(self, status):
+        """Called with every status: send the firmware if the Pico's is older. Twice at most, and never again once it ran (so
+        "go back to the previous firmware" on the phone page stays)."""
+        st = self.firmware_state()
+        wanted, has = numbers(st["version"]), numbers(status.get("version"))
+        if not wanted or not has or st["done"]:
+            return
+        if has >= wanted:
+            st["done"] = True
+            self.failed = ""
+            return self.keep(st)
+        fw = status.get("fw", {})
+        if fw.get("staged") == st["version"] or status.get("state") != "RUNNING" or not fw.get("web_update"):
+            return
+        if st["tries"] >= 2:
+            self.failed = self.failed or "The Pico didn't take the new firmware. Update it on the phone page."
+            return
+        if self.busy.acquire(blocking=False):
+            threading.Thread(target=self._send, args=(st,), daemon=True).start()
+
+    def transfer(self, data, version, now):
+        """The file -> the Pico's free slot. now = the Pico restarts into it right away; the console and the game go on, only the
+        controllers are gone for a moment. Returns True if it does, False if it waits for the console to go off."""
+        pico = self.app.pico
+
+        def step(what, body, **kw):
+            r = pico.json("POST", "/api/fw_" + what, body, **kw)
+            if not r.get("ok"):
+                raise ValueError(r.get("msg") or "refused")
+            return r
+
+        self.percent, self.step = 0, "send"
+        step("begin", f"len={len(data)}", tries=1, timeout=5)
+        for off in range(0, len(data), 768):
+            step("data", f"off={off}&d=" + base64.urlsafe_b64encode(data[off:off + 768]).decode(), tries=6)
+            self.percent = off * 100 // len(data)
+            if self.app.stopping:
+                raise ValueError("the console is shutting down")
+        if not now:
+            step("end", "ver=" + version, tries=1, timeout=5)
+            return False
+        self.step, self.restart_at = "restart", time.monotonic() + WARN_S
+        if any(c.get("conn") for c in self.app.status.get("ctrls", [])):
+            time.sleep(WARN_S)   # the panel and the TV message say it first
+        try:
+            return bool(step("end", f"ver={version}&now=1", tries=1, timeout=5).get("live"))
+        except NoAnswer:
+            return True   # restarted before its answer got here; wait_back() finds out
+
+    def wait_back(self, wanted):
+        """After the restart: "" = the new firmware runs and is kept, else what is wrong."""
+        t0 = time.monotonic()
+        while time.monotonic() - t0 < BACK_S and not self.app.stopping:
+            time.sleep(1)
+            self.app.wake.set()   # ask it now, not in 4 s
+            st = self.app.status
+            if not st or st.get("uptime", 0) > time.monotonic() - t0 + 3 or st.get("fw", {}).get("trial"):
+                continue
+            return "" if numbers(st.get("version")) >= numbers(wanted) else \
+                "The new Pico firmware didn't work. The Pico went back to the old one, you can go on playing."
+        return "The Pico doesn't answer. Turn the console off and on again."
+
+    def _send(self, st):
+        wanted = st["version"]
+        try:
+            with open(FIRMWARE, "rb") as f:
+                data = f.read()
+            now = self.fresh()   # somebody is updating right now. Days later it would hit a game: then at the next switch-off
+            say(f"sending firmware {wanted} to the Pico")
+            live = self.transfer(data, wanted, now)
+            st["tries"] += 1
+            self.failed = ""
+            if not live:
+                return say("the Pico has it, it starts when the console goes off")
+            say("the Pico restarts into it")
+            self.failed = self.wait_back(wanted)
+            if self.failed:
+                st["tries"] = 2   # not again and again: the controllers stop every time
+                say("firmware:", self.failed)
+            elif not self.app.stopping:
+                st["done"] = True
+                self.finished = time.monotonic()
+                say(f"the Pico runs {wanted}")
+        except (OSError, ValueError, NoAnswer) as e:
+            st["tries"] += 1
+            self.failed = "The Pico didn't take the new firmware. It is tried again later."
+            say("firmware not sent:", e or "no answer")
+            self.step = ""
+            time.sleep(60)
+        finally:
+            self.step = ""
+            self.keep(st)
+            self.busy.release()
+
+    def upload(self, data, pin):
+        """A firmware file chosen on the phone page. -> (code, answer for the page); the page itself watches the restart."""
+        if not self.busy.acquire(blocking=False):
+            return 409, {"ok": False, "msg": "An update is running"}
+        try:
+            if self.app.pico.ask("GET", "/api/settings", pin)[0] == 403:
+                return 403, {"ok": False, "msg": "PIN required"}
+            if self.transfer(data, "new", True):
+                return 200, {"ok": True, "live": True, "msg": "Firmware received. The Pico restarts into it now (about 20 s)."}
+            return 200, {"ok": True, "live": False, "msg": "Firmware received. It starts when you turn the console off."}
+        except ValueError as e:
+            return 400, {"ok": False, "msg": str(e)}
+        finally:
+            self.step = ""
+            self.busy.release()
+
+    @staticmethod
+    def fresh():
+        """install.sh put a new firmware there just now."""
+        try:
+            return abs(time.time() - os.path.getmtime(VERSION)) < FRESH_S
+        except OSError:
+            return False
+
+    @staticmethod
+    def updater_runs():
+        try:
+            with open(UPDATE_STATUS + ".lock", "rb") as f:
+                fcntl.flock(f, fcntl.LOCK_SH | fcntl.LOCK_NB)
+            return False
+        except BlockingIOError:
+            return True
+        except OSError:
+            return False
+
+    def state(self):
+        """For the panel. step: "" nothing, busy, ready (finishes at the next switch-off), done, error. While busy: phase 0 download,
+        1 console, 2 Pico, 3 Pico restarts, and percent for all of it together."""
+        have, status = read(VERSION), self.app.status
+        st = self.firmware_state()
+        staged = status.get("fw", {}).get("staged")
+        doing = read(UPDATE_STATUS)
+        if doing and not doing.startswith(("done", "error")) and not self.updater_runs():
+            doing = "error The update was interrupted. Try again."
+        now = time.monotonic()
+        # between install.sh and the Pico's turn (this service restarts in between): still the same update
+        old = numbers(status.get("version")) < numbers(have) if status.get("version") else now - self.started < 12
+        waiting = (self.fresh() and old and not st["done"] and st["tries"] < 2 and not self.failed
+                   and status.get("state", "RUNNING") == "RUNNING")
+        try:
+            done_now = doing.startswith("done") and time.time() - os.path.getmtime(UPDATE_STATUS) < DONE_S
+        except OSError:
+            done_now = False
+        out = {"version": have, "pico": status.get("version", ""), "latest": self.latest, "step": "", "text": "", "percent": None,
+               "phase": None}
+
+        def busy(phase, percent, text):
+            out.update(step="busy", phase=phase, percent=int(percent), text=text)
+
+        if doing and not doing.startswith(("done", "error")):
+            first = doing.startswith("Downloading")
+            busy(0 if first else 1, 4 if first else 15, doing)
+        elif self.step == "send":
+            busy(2, 35 + self.percent * 0.45, "Controllers may lag a little.")
+        elif self.step == "restart":
+            gone = now - self.restart_at
+            busy(3, 80 + max(0, min(18, gone * 0.6)), "Controllers stop for about 20 seconds. Then press their middle button.")
+        elif doing.startswith("error"):
+            out.update(step="error", text=doing.partition(" ")[2])
+        elif staged:
+            out.update(step="ready", text="Finishes when you turn the console off.")
+        elif self.failed:
+            out.update(step="error", text=self.failed)
+        elif waiting:
+            busy(2, 35, "One moment.")
+        elif done_now or (self.finished and now - self.finished < DONE_S):
+            out.update(step="done", text="Press your controller's middle button if it doesn't react.")
+        newer = numbers(self.latest) > numbers(have) > ()
+        if newer and out["step"] == "done":
+            out.update(step="", text="")
+        out["available"] = doing.startswith("error") or (out["step"] in ("", "error") and newer)
+        return out
+
+
 class App:
     def __init__(self):
         self.pico = Pico()
@@ -350,6 +613,7 @@ class App:
         self.test = {"seq": None, "reach": ""}
         self.gave_wifi = False   # tried once for this Pico
         self.uptime = 0
+        self.updates = Updates(self)
         self.pico.on_log = self._log
 
     def _log(self, line):
@@ -371,6 +635,8 @@ class App:
             except (NoAnswer, ValueError):
                 self.status = {}
             self.first_wifi()
+            if self.status and not self.stopping:
+                self.updates.check_pico(self.status)
             if not self.stopping:
                 if self.listening and self.ip and self.status and not self.status.get("wifi", {}).get("on", True):
                     self.mdns.start(self.ip)
@@ -591,8 +857,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             size = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             size = -1
-        if path == "/api/update":   # firmware file: too big to read, and the Pico restarts after it = power cut
-            return self.send(409, {"ok": False, "msg": "Switch the console off first (the Pico restarts after an update)"})
+        if path == "/api/update":   # firmware file from the phone page
+            return self.firmware(method, size)
         if not 0 <= size <= MAX_BODY:
             return self.send(404, b"too long", "text/plain")
         body = self.rfile.read(size).decode("utf-8", "replace") if size else ""
@@ -610,6 +876,24 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if method == "GET" and not path.startswith(("/api/", "/local/")):
                 return self.send(503, WAIT_PAGE.replace("WHY", why).encode(), "text/html; charset=utf-8")
             self.send(503, why.encode(), "text/plain; charset=utf-8")
+
+    def firmware(self, method, size):
+        up = self.app.updates
+        if method == "GET":   # how far it is
+            return self.send(200, {"percent": up.percent if up.step == "send" else 100 if up.step else None})
+        if not 0 < size <= MAX_FIRMWARE or size % 512:
+            return self.send(400, {"ok": False, "msg": "that's not a firmware file (.uf2) for this Pico"})
+        try:
+            data = self.rfile.read(size)
+        except OSError:
+            return None
+        if len(data) != size:
+            return self.send(400, {"ok": False, "msg": "the file arrived incomplete"})
+        pin = self.headers.get("X-PIN", "")
+        try:
+            self.send(*up.upload(data, "*" if self.local else pin if re.fullmatch(r"[0-9]{1,15}", pin) else "-"))
+        except NoAnswer:
+            self.send(409, {"ok": False, "msg": "The Pico didn't answer. Try again."})
 
     def forward(self, method, path, pin, body):
         app = self.app
@@ -636,6 +920,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/local/wifi_copy" and method == "POST":
             code, r = app.copy_wifi()
             return self.send(code, r if isinstance(r, dict) else {"ok": False, "msg": r.decode("utf-8", "replace")})
+        if path == "/local/update":
+            if method == "POST" and not app.updates.start():
+                return self.send(409, {"ok": False, "msg": "The update didn't start. Run install.sh again."})
+            return self.send(200, {"ok": True, **app.updates.state()})
+        if path == "/local/look":   # for a new release, now (the panel's "Check for updates")
+            if not app.updates.look():
+                return self.send(200, {"ok": False, "msg": "No internet connection. Try again later.", **app.updates.state()})
+            return self.send(200, {"ok": True, **app.updates.state()})
         q = collections.deque(maxlen=2000)
         if path == "/local/send" and method == "POST":   # a log-port command -> the lines the Pico printed
             with app.pico.cond:
@@ -702,6 +994,7 @@ def main():
     os.umask(old)
     threading.Thread(target=local.serve_forever, daemon=True).start()
     threading.Thread(target=app.watch, daemon=True).start()
+    threading.Thread(target=app.updates.look_forever, daemon=True).start()
 
     told = False
     while not done.is_set():

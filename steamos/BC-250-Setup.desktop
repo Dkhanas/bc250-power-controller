@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=BC-250 Setup
+Comment=Install, update or repair the BC-250 power controller
+Icon=applications-system
+Terminal=true
+Exec=bash -c "mkdir -p ~/.cache; if curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/setup.sh -o ~/.cache/bc250-setup.sh; then bash ~/.cache/bc250-setup.sh; else echo 'No internet connection. Connect the console and start again.'; fi; echo; echo 'Press Enter to close.'; read"
