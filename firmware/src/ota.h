@@ -20,7 +20,6 @@ int ota_begin(uint32_t file_len, char* err, int en);              // 0 = ready
 int ota_write(const uint8_t* d, uint32_t n, char* err, int en);   // 0 = ok, <0 = error (upload cancelled)
 int ota_end(char* msg, int mn);                                   // 0 = complete + checked; then ota_reboot()
 void ota_cancel(void);
-bool ota_busy(void);
 void ota_reboot(void);   // restart into the new firmware (does not return)
 
 int ota_status_json(char* b, int n);   // "fw":{...} for /api/status

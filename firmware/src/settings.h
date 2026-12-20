@@ -22,7 +22,7 @@ typedef struct {
     uint8_t ha_on;           // Home Assistant (MQTT) on. Off by default; the broker settings are kept while off.
     uint8_t sound;           // SOUND_* : button sounds (only with a buzzer)
     uint8_t buzzer_mode;     // BUZZER_MODE_* : use the buzzer only when found / always
-    uint8_t port_idle_only;  // v12.1: 1 = USB log port only while no controller is connected (as up to v12.0)
+    uint8_t unused1;         // v12.1-v12.5: log port only while no controller is connected
     uint8_t spare[24];       // room for later settings (keeps the stored size the same)
 } settings_t;
 
@@ -47,6 +47,6 @@ void settings_load(void);   // after cyw43_arch_init() (the TLV store is ready t
 void settings_save(void);   // store + bump settings_version (net.c picks the change up)
 bool settings_ha_active(void);   // v12: Home Assistant on and a broker set
 const char* settings_sound_name(int sound);
-// Handle one log-port line ("wifi ...", "mqtt ...", "pin ...", "autooff ...", "sound ...", "buzzer ...", "logport ...", "net"). Returns false if it isn't one.
+// Handle one log-port line ("wifi ...", "mqtt ...", "pin ...", "autooff ...", "sound ...", "buzzer ...", "net"). Returns false if it isn't one.
 // Lock held. Never prints passwords.
 bool settings_command(const char* line);

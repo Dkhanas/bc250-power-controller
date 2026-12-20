@@ -1,5 +1,6 @@
 #include "log.h"
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -86,6 +87,13 @@ void log_init(bool keep_old) {
     stdio_set_driver_enabled(&log_driver, true);
 }
 
+// v12.6: Bluepad32 prints lines for every Bluetooth device in the neighbourhood (phones, TVs ...). They pushed everything
+// useful out of the log. Replaces Bluepad32's own (weak) function.
+void uni_logv(const char* fmt, va_list args) {
+    if (strncmp(fmt, "Advertising Data Type", 21) == 0 || strncmp(fmt, "class of device", 15) == 0) return;
+    vprintf(fmt, args);
+}
+
 void log_set_status_fn(void (*fn)(void)) { status_fn = fn; }
 
 // ------------------------------------------------------------------ v11: kept lines (flash)
@@ -121,7 +129,7 @@ static bool notable(const char* t, bool* soft) {
     static const char* const keys[] = {"restart", "watchdog", "fail", "error", "refused", "could not", "couldn't",
                                        "didn't", "did not", "not running", "dead", "gave up", "GAVE-UP", "lost",
                                        "PSU on", "PSU off", "update:", "going back", "went back", "key guard",
-                                       "cannot", "can't", "auto-off: not used", "panic", "hard fault"};
+                                       "lost the SteamOS page", "cannot", "can't", "auto-off: not used", "panic", "hard fault"};
     for (unsigned i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
         if (strstr(t, keys[i])) return true;
     return false;
@@ -281,15 +289,24 @@ uint32_t log_snapshot(char* out, uint32_t max) {
 // ------------------------------------------------------------------ USB serial port
 static bool was_connected;
 // v12.2: a line for whoever has the port open that doesn't belong in the log: the greeting, or the answer to a program.
-// Programs (Decky plugin) send "@ID COMMAND" and get one line "#ID {json}", see net_usb_api().
-static char reply[3072];
+// Programs (SteamOS page service) send "@ID http ..." and get "#ID ...", see net_usb_http().
+static char reply[3200];
 static uint32_t rep_len, rep_pos;
+static const uint8_t* ext;   // v12.6: body sent right after the reply (page file, log), not copied
+static uint32_t ext_left;
+static void reply_drop(void) {
+    rep_len = rep_pos = 0;
+    if (ext_left) {
+        ext_left = 0;
+        net_usb_http_done();
+    }
+}
 static uint32_t pos;   // next byte of the ring to send
 
 static void help(void) {
     printf("bc250: log commands: s = status, p = open pairing window, r = restart Bluetooth now (test), c = clear log, h = help\n");
     printf("bc250: settings: wifi NETWORK|PASSWORD, wifi off, mqtt HOST[:PORT] [USER|PASSWORD], mqtt off, pin 1234, pin off, autooff MINUTES, autooff off, busy, net\n");
-    printf("bc250: also: mqtt on|off (Home Assistant), sound loud|medium|quiet|off, beep (test), buzzer (check again), buzzer on|auto, logport always|idle\n");
+    printf("bc250: also: mqtt on|off (Home Assistant), sound loud|medium|quiet|off, beep (test), buzzer (check again), buzzer on|auto\n");
 }
 
 void log_task(void) {
@@ -300,16 +317,17 @@ void log_task(void) {
         rep_len = (uint32_t)snprintf(reply, sizeof(reply), "# bc250: log port opened (firmware %s, %lu starts since power-on) - h = help\n",
                                      BC250_FW_VERSION, (unsigned long)ring.boots);
         rep_pos = 0;
+        if (ext_left) ext_left = 0, net_usb_http_done();
     }
     was_connected = conn;
 
     // commands: one per line ("s", "p", ... or "wifi ...", "mqtt ...", "pin ...", "net")
     // v10: read them even when no one holds the port open (DTR low), so a one-shot
     // `echo r | sudo tee /dev/ttyACM0` works without `cat` running; the answers go to the log.
-    static char line[160];
-    static uint8_t ll;
+    static char line[1200];   // v12.6: was 160 (page requests)
+    static uint16_t ll;
     if (!tud_mounted()) ll = 0;   // v12.1: re-plugged (a controller joined / left) - drop a half-received line
-    while (rep_len == 0 && tud_cdc_available()) {   // v12.2: one answer at a time
+    while (rep_len == 0 && ext_left == 0 && tud_cdc_available()) {   // v12.2: one answer at a time
         int c = tud_cdc_read_char();
         if (c < 0) break;
         if (c != '\r' && c != '\n') {
@@ -320,13 +338,18 @@ void log_task(void) {
         line[ll] = 0;
         ll = 0;
         if (line[0] == '[' || line[0] == '#') continue;   // v10: our own log line echoed back by the host's tty - ignore quietly
-        if (line[0] == '@') {   // v12.2: "@ID COMMAND" from a program -> "#ID {json}"
+        if (line[0] == '@') {   // v12.2: a request from a program (the SteamOS page service)
             const char* cmd = strchr(line, ' ');
             if (!cmd || cmd - line > 12) continue;
             rep_len = (uint32_t)snprintf(reply, sizeof(reply), "#%.*s ", (int)(cmd - line - 1), line + 1);
-            rep_len += (uint32_t)net_usb_api(cmd + 1, reply + rep_len, (int)(sizeof(reply) - rep_len - 1));
-            reply[rep_len++] = '\n';
+            if (strncmp(cmd + 1, "http ", 5) != 0) {
+                rep_len = 0;
+                continue;
+            }
+            // v12.6: "@ID http GET /api/status - " -> "#ID 200 LEN TYPE\n" + LEN bytes
+            rep_len += (uint32_t)net_usb_http(cmd + 6, reply + rep_len, (int)(sizeof(reply) - rep_len), &ext, &ext_left);
             rep_pos = 0;
+            memset(line, 0, sizeof(line));   // may hold a password
             continue;
         }
         if (strcmp(line, "busy") == 0) {   // v11: "console in use" (SSH helper on the BC-250) - quiet, every minute
@@ -335,6 +358,10 @@ void log_task(void) {
         }
         if (strcmp(line, "ready") == 0) {   // v12.5: "network and SSH are up" (same helper), a few times after each start
             app_note_ready();
+            continue;
+        }
+        if (strncmp(line, "page ", 5) == 0) {   // v12.6: SteamOS serves the phone page (every few seconds)
+            net_page(line + 5);
             continue;
         }
         if (settings_command(line)) continue;   // never echoes the line (passwords)
@@ -372,14 +399,14 @@ void log_task(void) {
     }
 
     if (!conn) {   // nobody reading: keep the log for the next `cat`
-        rep_len = 0;
+        reply_drop();
         return;
     }
 
     // stream new log bytes
     uint32_t total = ring.total;
     if (total - pos > LOG_SIZE) pos = total - LOG_SIZE;   // fell behind: skip what was overwritten
-    while (pos != total && rep_pos == 0) {   // v12.2: never in the middle of an answer
+    while (pos != total && rep_pos == 0 && (rep_len || !ext_left)) {   // v12.2: never in the middle of an answer
         uint32_t room = tud_cdc_write_available();
         if (!room) break;
         uint32_t idx = pos % LOG_SIZE;
@@ -394,6 +421,15 @@ void log_task(void) {
         if (rep_pos == 0 && !ring.line_start) tud_cdc_write_char('\n');   // start on a line of its own
         rep_pos += tud_cdc_write(reply + rep_pos, rep_len - rep_pos);
         if (rep_pos >= rep_len) rep_len = rep_pos = 0;
+    }
+    while (ext_left && !rep_len) {   // v12.6: the body, nothing in between
+        uint32_t n = tud_cdc_write_available();
+        if (!n) break;
+        n = tud_cdc_write(ext, n < ext_left ? n : ext_left);
+        if (!n) break;
+        ext += n;
+        ext_left -= n;
+        if (!ext_left) net_usb_http_done();
     }
     tud_cdc_write_flush();
 }

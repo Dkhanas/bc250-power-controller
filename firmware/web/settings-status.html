@@ -39,11 +39,11 @@ async function load() {
     ['Radio last answered', b.last_ok ? duration(b.last_ok) + ' ago' : 'just now'],
     ['Connects / failed', b.conn_try + ' / ' + b.conn_fail],
     ['Repairs (helped / all)', b.repairs_ok + ' / ' + b.repairs],
-    ['Pairing keys restored', b.keys_restored]]);
+    ['Pairing keys restored', b.keys_restored]].concat(b.link_us ? [['Xbox controller sends every', b.link_us / 1000 + ' ms']] : []));
   const w = d.wifi;
-  rows('wifi', [['Mode', WIFI_MODES[w.mode] || ''], ['Network', w.setup ? 'setup hotspot (BC250-setup)' : (w.ssid || 'none saved')]]
+  rows('wifi', [['Pico Wi-Fi', (WIFI_MODES[w.mode] || '') + (w.up || w.setup ? '' : ' · off right now')], ['Network', w.setup ? 'setup hotspot (BC250-setup)' : (w.ssid || 'none saved')]]
     .concat(w.up ? [['Address', w.ip], ['Signal', signalWord(w.rssi) + ' (' + w.rssi + ' dBm)', signal(w.rssi)]] : []));
-  $('hacard').style.display = '';
+  $('hacard').style.display = d.mqtt.avail === false ? 'none' : '';
   rows('ha', [['Home Assistant', !d.mqtt.on ? 'off' : !d.mqtt.set ? 'on, no broker set' : d.mqtt.connected ? 'connected' : 'not connected']]);
   const z = d.buzzer || {};
   rows('bz', [['Buzzer', z.found ? 'found' : z.usable ? 'not found, used anyway' : 'not connected'],

@@ -37,6 +37,27 @@ How to flash: [`firmware/README.md`](firmware/README.md#flash-it). Paired contro
 - Fixed: the first `bc250` command after opening the port could get lost.
 - Fixed: `bc250 status` (and other commands) showed the Pico's help lines instead of the answer.
 
+## v12.6.0 — 2026-12-20
+Install this firmware first, then run `steamos/install.sh` again. Tested on a PC with simulated Wi-Fi and USB, not on real
+hardware yet.
+- **The phone page now also works while the console is on.** SteamOS shows it and talks to the Pico over USB; the Pico's Wi-Fi
+  stays off, so it doesn't disturb the controllers. An open page moves between the two by itself.
+- The Pico's Wi-Fi comes on before the console goes off, so the page goes on. A shutdown can take up to 10 s longer.
+- **Frozen console:** after about 20 s the Pico takes the page over and you can force it off from the phone.
+- **Less controller lag:** the Pico stopped for ~3 ms for every log line, and Bluetooth devices nearby made it write several a
+  second. It also searches less while a controller is connected, and asks an Xbox controller for a faster link if it is slow.
+- **The Pico gets the console's Wi-Fi by itself** if it has none, also when it is plugged in later.
+- **Decky: new look** (temperatures at the top, battery bars, coloured status) and the Pico's Wi-Fi in one place: does it work, test
+  it, use the console's Wi-Fi, or **choose another network** from a list and type its password. A message on the TV if it doesn't work.
+- If the Pico is missing or has old firmware, the page, Decky and `bc250 check` say what to do.
+- `steamos/install.sh` and `bc250 check` show only problems and one result line (`bc250 check all` = every detail).
+- Wi-Fi page: with the console on, a new network is tried first and saved only if it works.
+- The main page always shows the Pico's Wi-Fi: connected, ready (console on), or in red what is wrong.
+- Theme button: **System**, Light or Dark.
+- **Home Assistant is hidden and switched off** for now. Saved settings stay.
+- Removed: the Wi-Fi modes "Always" and "Only when I turn it on" (now automatic; off only in Decky), Wi-Fi on / off by holding
+  buttons on a controller, `logport`, the debug output on pin GP0.
+
 ## v12.5.3 — 2026-12-20
 - Wi-Fi page: "Network" now opens a list with the same signal bars as on the other pages: yours first, then the
   strongest. With many networks it scrolls, here and in the first setup (before: a browser dropdown that could only show the signal as a word).

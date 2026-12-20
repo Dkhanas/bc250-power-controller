@@ -114,6 +114,11 @@
 // Bluepad32's default (always 100 % + inquiry) left Wi-Fi almost no air time.
 #define BT_LE_SCAN_IDLE_WINDOW   48
 #define BT_LE_SCAN_IDLE_INTERVAL 480
+// v12.6: with a controller connected it searches less (11 ms every 300 ms): a search and the controller share the radio.
+#define BT_LE_SCAN_PLAY_WINDOW   18
+// v12.6: an Xbox controller should send at least every 11.25 ms (units of 1.25 ms). If its link is slower, we ask for this.
+#define BT_LE_INTERVAL_MIN       7
+#define BT_LE_INTERVAL_MAX       9
 #define BT_RESTART_STOP_MS      10000   // stack must stop within this
 #define BT_RESTART_START_MS     20000   // and be running again within this
 // At most this many Bluetooth restarts per window; after that the Pico restarts itself
@@ -163,13 +168,23 @@
 // (LED stays lit = release now). Wi-Fi then stays on until the page hasn't been used for WIFI_REQUEST_MS.
 // The same request turns Wi-Fi on temporarily in every other mode too.
 #define WIFI_HOLD_MS            8000
-// v12: the same from the couch - hold PS + Options (Xbox: Xbox + Menu) or Share + Options (Xbox: View + Menu,
-// Switch Pro / generic: - and +) on a connected controller this long. On -> Wi-Fi on; on already -> off.
-// Works in every mode and with the console on; the controller rumbles to confirm (long = on, short = off).
-#define WIFI_COMBO_MS           3000
 #define WIFI_REQUEST_MS         (30u * 60u * 1000u)
 // Mode "only while the console is off": Wi-Fi goes off this long after the console is ready (v12.5.1; see READY_WAIT_MS)
 #define WIFI_WHILE_OFF_GRACE_MS 15000
+// v12.6: while the console is on, SteamOS serves the phone page (bc250-page service, steamos/install.sh) and says so over
+// USB every few seconds. The Pico's Wi-Fi is off then. Wi-Fi comes back on before the console goes away:
+//  - the shutdown begins, or SteamOS says "page bye"; - the case button (or the page's power button) is being held
+//    (WIFI_PREPARE_MS after the last sign of it); - SteamOS was heard and then silent for PAGE_LOST_MS (frozen).
+#define PAGE_LOST_MS            15000
+#define WIFI_PREPARE_MS         8000
+#define PAGE_BYE_MAX_MS         120000   // "page bye", but the console never went off: Wi-Fi off again after this
+// v12.6: "Test connection" over USB: join (up to WIFI_TEST_MS), reach TEST_HOST, then stay connected this long so that
+// SteamOS can open the Pico's page (it normally says when it is done)
+#define USB_TEST_HOLD_MS        15000
+#define USB_TEST_NET_MS         8000
+#define USB_TEST_HOST           "google.com"
+// v12.6: 0 = Home Assistant is hidden and never runs (pages, log port); saved broker settings stay. 1 = as in v12.5.
+#define FEATURE_HOME_ASSISTANT  0
 // v12.5: the console counts as "starting" on the page until the BC-250 says `ready` (Steam shows on the TV; sent by the
 // helper from steamos/install.sh), at most this long after power-on (no helper installed). Wi-Fi also stays on until then
 // + WIFI_WHILE_OFF_GRACE_MS, however it was switched on (v12.5.1). Was 90 s: a slow start took 87 s (19 Dec 2026).

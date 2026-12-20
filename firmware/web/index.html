@@ -60,7 +60,7 @@ let startUntil = 0;
 // v12.5: hold it HOLD_MS while the console has power = force off, as with the case button. Let go before = nothing.
 const HOLD_MS = 5000;
 const PW = { off: 'Tap to power on', on: 'Tap to shut down · hold 5 s to force off', starting: 'Hold 5 s to force off', stopping: 'Hold 5 s to force off' };
-let pwMode = 'none', holdAt = 0, holdTimer = null, noTap = false;
+let pwMode = 'none', holdTold = false, holdAt = 0, holdTimer = null, noTap = false;
 function power(mode) {
   pwMode = mode;
   if (holdAt && (mode === 'off' || mode === 'none')) holdEnd();
@@ -73,6 +73,7 @@ function holdStart() {
   noTap = false;
   if (holdAt || pwMode === 'off' || pwMode === 'none') return;
   holdAt = Date.now();
+  holdTold = false;
   holdTimer = setInterval(holdTick, 100);
   $('pw').classList.add('hold');
 }
@@ -80,6 +81,10 @@ function holdTick() {
   const t = Date.now() - holdAt;
   if (t >= 600) {
     noTap = true;   // a hold, not a tap: letting go doesn't shut down
+    if (!holdTold) {   // v12.6: the Pico gets its Wi-Fi ready meanwhile, so the page goes on after the power is cut
+      holdTold = true;
+      fetch(base + '/api/prepare', { method: 'POST', headers: { 'X-PIN': pin() } }).catch(() => {});
+    }
     $('pwtext').textContent = 'Keep holding to force off… ' + Math.max(1, Math.ceil((HOLD_MS - t) / 1000));
   }
   if (t < HOLD_MS) return;
@@ -107,7 +112,7 @@ function lockPower(text, want, btn) {
 }
 
 let asking = false;     // v12.5.2: one status request at a time
-let playing = false;    // last answer: console on, and the Pico's Wi-Fi goes off while it is
+let lastOk = Date.now();   // v12.6: last answer. The page moves between the Pico and SteamOS, that can take some seconds.
 async function update() {
   if (asking) return;
   asking = true;
@@ -115,12 +120,17 @@ async function update() {
   try { s = await getJson('/api/status'); }
   catch (e) {
     if (Date.now() < startUntil) return;
-    $('state').textContent = 'Not reachable';
-    $('summary').textContent = playing ? 'Normal while the console is on: the Pico\'s Wi-Fi is off then. This page comes back by itself.' : '';
+    const gone = Date.now() - lastOk > 25000;   // a frozen console: the Pico takes over after about 20 s
+    if (!gone && pending) return;
+    $('state').textContent = gone ? 'Not reachable' : 'Reconnecting…';
+    $('summary').textContent = gone ? 'Is this phone on your home Wi-Fi? The page comes back by itself.' : '';
     power('none');
     return;
   } finally { asking = false; }
-  playing = (s.state === 'RUNNING' || s.state === 'STARTING') && !!s.wifi && s.wifi.mode === 1;
+  lastOk = Date.now();
+  const had = JSON.stringify(wf);
+  wf = s.wifi || null;
+  if (JSON.stringify(wf) !== had) health();
 
   if (pending && (pending.want.includes(s.state) || Date.now() > pending.until)) pending = null;
   const booting = !pending && (s.state === 'STARTING' || (s.state === 'RUNNING' && s.ready === false));
@@ -136,11 +146,15 @@ async function update() {
     if (ao.in >= 0) sum += ao.in <= 60 ? ' · off in ' + ao.in + ' s (not used)'
                                         : ' · off in ' + Math.ceil(ao.in / 60) + ' min if unused';
   }
+  if (!pending && s.frozen) {   // v12.6: SteamOS went silent
+    $('state').textContent = 'Not responding';
+    sum = 'The console may be frozen';
+  }
   $('summary').textContent = sum;
   const w = s.wifi || {};
   $('wifinote').textContent = w.off_in >= 0
     ? 'Wi-Fi switches off in ' + Math.max(1, Math.round(w.off_in / 60)) + ' min unless you use this page.'
-    : (w.mode === 1 ? 'Wi-Fi switches off while the console is on.' : '');
+    : '';
   power(pending ? (pending.btn === 'on' ? 'starting' : 'stopping') : booting ? 'starting'
     : { OFF: 'off', RUNNING: 'on', STOPPING: 'stopping' }[s.state] || 'none');
 
@@ -214,13 +228,15 @@ const LOCK = { on: ['Starting…', ['STARTING', 'RUNNING'], 'on'], shutdown: ['S
 async function act(a) {
   $('msg').textContent = '';
   if (LOCK[a]) lockPower(...LOCK[a]);   // at once, before the Pico answers
-  const r = await post('/api/' + a);
+  let r = null;
+  try { r = await post('/api/' + a); }
+  catch (e) { if (a === 'off') { update(); return; } }   // v12.6: the power is cut before SteamOS can answer: that's fine
   if (!r || !r.ok) pending = null;
   $('msg').textContent = r && r.ok ? '' : 'Failed' + (r ? ' (' + r.status + ')' : '');
   update();
 }
 async function pairNow() {
-  const s = await (await fetch('/api/status')).json();
+  const s = await getJson('/api/status');
   pairSeq = s.pair.seq;
   $('pairbox').textContent = '';
   await act('pair');
@@ -238,22 +254,33 @@ $('pw').addEventListener('contextmenu', e => e.preventDefault());   // phones: n
 $('pw').addEventListener('keydown', e => { if (e.key === ' ' && !e.repeat) holdStart(); });
 $('pw').addEventListener('keyup', e => { if (e.key === ' ') holdEnd(); });
 // v11: one-line health summary (details on Settings -> Status). v12.5: small, under the title; a problem is a red card.
+// v12.6: always says how the Pico's Wi-Fi is doing. With the console on it is off, then: did it work the last time?
+let wf = null;          // s.wifi of the last status
+function wifiText() {   // [text, problem]
+  if (!wf || wf.mode === 3) return [wf ? 'Wi-Fi off' : '', ''];
+  if (!wf.ssid) return ['', 'Wi-Fi isn\'t set up'];
+  if (!wf.up && wf.last && wf.last !== 'ok') return ['', 'The Pico can\'t join ' + wf.ssid + ': ' + wf.last];
+  if (!wf.up && !wf.last) return ['Wi-Fi not tried yet', ''];
+  return [(wf.rssi ? signal(wf.rssi) : '') + (wf.up ? 'Wi-Fi' : 'Wi-Fi ready'), ''];
+}
 async function health() {
   let d;
   try { d = await getJson('/api/diag'); } catch (e) { return; }
+  const [wt, bad] = wifiText();
+  if (bad) d.warn.push(bad);
+  $('health').href = bad && d.warn.length === 1 ? '/settings/wifi' : '/settings/status';
   const parts = [];
   if (d.warn.length) parts.push(d.warn[0] + (d.warn.length > 1 ? ' (+' + (d.warn.length - 1) + ' more)' : ''));
   else {
     parts.push('All fine');
-    if (d.wifi.up) parts.push(signal(d.wifi.rssi) + 'Wi-Fi');
+    if (wt) parts.push(wt);
     parts.push('Pico up ' + duration(d.uptime));
   }
   $('hdot').className = 'hd' + (d.warn.length ? ' bad' : '');
   $('htext').innerHTML = d.warn.length ? esc(parts[0]) : parts.join('<i>·</i>');
   $('health').className = 'health' + (d.warn.length ? ' card warn' : '');
 }
-update();
-health();
+update();   // starts health() too
 setInterval(update, 2000);
 setInterval(health, 10000);
 // back on this tab / phone unlocked: ask at once

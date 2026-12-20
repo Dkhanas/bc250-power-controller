@@ -1,19 +1,16 @@
-"""BC-250 plugin for Decky Loader - the part that talks to the Pico over its USB log port (/dev/bc250).
+"""BC-250 plugin for Decky Loader - the part that talks to the Pico.
 
-Needs firmware v12.2 or newer: it answers "@ID COMMAND" with one line "#ID {json}" (firmware/src/log.c, net_usb_api).
-Runs as the normal user; steamos/install.sh makes /dev/bc250 usable for it.
+It asks the bc250-page service (steamos/bc250-page.py) through a socket; only that service reads the Pico's USB port.
+Needs firmware v12.6 or newer. Runs as the normal user, steamos/install.sh installs both.
 """
 import asyncio
 import csv
 import datetime as dt
 import glob
+import http.client
 import json
 import os
-import select
-import termios
-import threading
-import time
-import tty
+import socket
 import urllib.parse
 
 try:
@@ -21,90 +18,38 @@ try:
 except ImportError:
     decky = None
 
-PORT = os.environ.get("BC250_PORT", "/dev/bc250")
+SOCKET = os.environ.get("BC250_SOCKET", "/run/bc250-page/sock")
 HOME = os.environ.get("DECKY_USER_HOME") or os.path.expanduser("~")
 LOGS = os.environ.get("BC250_LOG_DIR") or os.path.join(HOME, "bc250-logs")   # written by bc250-monitor
-IDLE_CLOSE_S = 8          # panel closed: let go of the port, so `bc250 log` in a terminal gets everything
-ALLOWED = {"auto_off": range(0, 1441), "sound": range(0, 4), "wifi_mode": range(0, 4), "ha_on": range(0, 2)}
+ALLOWED = {"auto_off": range(0, 1441), "sound": range(0, 4), "wifi_mode": (1, 3)}
 
 
-class NoPort(Exception):
-    pass
+class _Connection(http.client.HTTPConnection):
+    def connect(self):
+        self.sock = socket.socket(socket.AF_UNIX)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(SOCKET)
 
 
-class Pico:
-    """One open port, one request at a time."""
-
-    def __init__(self):
-        self.fd = None
-        self.buf = b""
-        self.seq = int(time.time()) % 9000
-        self.lock = threading.Lock()
-        self.used = 0.0
-
-    def _open(self):
-        if self.fd is not None:
-            return
-        try:
-            fd = os.open(PORT, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
-        except OSError as e:
-            raise NoPort(str(e))
-        try:
-            tty.setraw(fd)
-            termios.tcflush(fd, termios.TCIFLUSH)
-        except (OSError, termios.error) as e:
-            os.close(fd)
-            raise NoPort(str(e))
-        self.fd, self.buf = fd, b""
-
-    def _close(self):
-        if self.fd is not None:
-            try:
-                os.close(self.fd)
-            except OSError:
-                pass
-        self.fd, self.buf = None, b""
-
-    def _ask(self, cmd, timeout):
-        self._open()
-        self.seq = (self.seq + 1) % 10000
-        tag = b"#%d " % self.seq
-        # the empty line first ends a half line the terminal echoed back before it was switched to raw
-        os.write(self.fd, b"\n@%d %s\n" % (self.seq, cmd.encode()))
-        end = time.monotonic() + timeout
-        while True:
-            left = end - time.monotonic()
-            if left <= 0:
-                return None
-            if not select.select([self.fd], [], [], left)[0]:
-                return None
-            data = os.read(self.fd, 4096)
-            if not data:
-                raise OSError("port closed")
-            *lines, self.buf = (self.buf + data).split(b"\n")
-            for line in lines:   # everything else is the Pico's log
-                if line.startswith(tag):
-                    return json.loads(line[len(tag):].decode("utf-8", "replace"))
-
-    def ask(self, cmd, tries=2, timeout=1.2):
-        with self.lock:
-            self.used = time.monotonic()
-            for k in range(tries):
-                try:
-                    r = self._ask(cmd, timeout)
-                    if r is not None:
-                        return r
-                except (OSError, termios.error, ValueError):   # USB re-plugged (controller joined / left)
-                    self._close()
-                    if k + 1 < tries:
-                        time.sleep(0.6)
-            self._close()
-            return None
-
-    def close_if_idle(self, idle):
-        with self.lock:
-            if self.fd is not None and time.monotonic() - self.used >= idle:
-                self._close()
+def ask(method, path, form=None, timeout=12):
+    """(answer, error). error = "" or what is wrong, in words for the panel."""
+    c = _Connection("bc250", timeout=timeout)
+    try:
+        c.request(method, path, urllib.parse.urlencode(form) if form else None)
+        r = c.getresponse()
+        data = r.read()
+        if r.status == 503:
+            return None, data.decode("utf-8", "replace")
+        out = json.loads(data)
+        if r.status != 200 and isinstance(out, dict):
+            out["ok"] = False
+        return out, ""
+    except (FileNotFoundError, ConnectionRefusedError, PermissionError):
+        return None, "The BC-250 setup is missing or stopped. In Desktop Mode, run install.sh again."
+    except (OSError, ValueError, http.client.HTTPException):
+        return None, "The Pico didn't answer. One moment."
+    finally:
+        c.close()
 
 
 def temps():
@@ -158,66 +103,93 @@ class AutoOffWarner:
         return show, 20 if nxt is None else min(self.MAX_WAIT, left - nxt + 0.5)
 
 
+def wifi_problem(status):
+    """What to say on the TV about the Pico's Wi-Fi, "" = nothing. Its Wi-Fi is normally off while the console is on, so this
+    goes by how the last connection ended ("" = not tried since the Pico got power: can't tell)."""
+    w = status.get("wifi") or {}
+    if w.get("mode") == 3 or "ssid" not in w:   # off on purpose
+        return ""
+    if not w["ssid"]:
+        return "none"
+    return "" if w.get("last") in ("", "ok", None) else w["last"]
+
+
 class Plugin:
     async def _warn_task(self):
         warner = AutoOffWarner()
+        wifi_checked = False   # once per start of the console
         while True:
-            wait = 20   # no answer (USB re-plugged, or `bc250 log` is reading the port): try again soon
+            wait = 20   # no answer: try again soon
             try:
-                status, _ = await self._request("status")
+                status, _ = await self._request("GET", "/api/status")
                 if status:
                     auto = status.get("auto_off") or {}
                     show, wait = warner.check(auto.get("in", -1), auto.get("min", 0))
                     if show and decky:
                         await decky.emit("auto_off_warning", show)
+                    if not wifi_checked and not status.get("ready"):
+                        wait = min(wait, 10)
+                    elif not wifi_checked:
+                        wifi_checked = True
+                        if wifi_problem(status):
+                            await asyncio.sleep(60)   # bc250-page may be giving it this console's Wi-Fi right now
+                            status, _ = await self._request("GET", "/api/status")
+                            problem = wifi_problem(status or {})
+                            if problem and decky:
+                                await decky.emit("wifi_problem", problem)
             except Exception as e:   # must never end this task
                 if decky:
-                    decky.logger.warning("auto-off warning: %s", e)
+                    decky.logger.warning("messages: %s", e)
             await asyncio.sleep(wait)
 
     async def _main(self):
-        self.pico = Pico()
         self.warn = asyncio.create_task(self._warn_task())
-        try:
-            while True:
-                await asyncio.sleep(2)
-                await asyncio.to_thread(self.pico.close_if_idle, IDLE_CLOSE_S)
-        finally:
-            self.warn.cancel()
-            self.pico.close_if_idle(0)
 
     async def _unload(self):
         warn = getattr(self, "warn", None)
         if warn:
             warn.cancel()
-        pico = getattr(self, "pico", None)
-        if pico:
-            await asyncio.to_thread(pico.close_if_idle, 0)
 
-    async def _request(self, cmd):
-        """(answer, error): error is "" / "no_port" / "no_answer"."""
-        try:
-            r = await asyncio.to_thread(self.pico.ask, cmd)
-        except NoPort:
-            return None, "no_port"
-        return (r, "") if r is not None else (None, "no_answer")
+    async def _request(self, method, path, form=None):
+        return await asyncio.to_thread(ask, method, path, form)
 
     async def get_state(self, with_settings=False):
-        status, err = await self._request("status")
+        status, err = await self._request("GET", "/api/status")
         out = {"error": err, "status": status, "temps": await asyncio.to_thread(temps)}
         if with_settings and not err:
-            out["settings"], out["error"] = await self._request("settings")
+            out["settings"], out["error"] = await self._request("GET", "/api/settings")
         return out
 
     async def set_setting(self, key, value):
         value = int(value)
         if key not in ALLOWED or value not in ALLOWED[key]:
             return False
-        r, _ = await self._request("set " + urllib.parse.urlencode({key: value}))
+        r, _ = await self._request("POST", "/api/settings", {key: value})
         return bool(r and r.get("ok"))
 
     async def action(self, name):
-        if name not in ("pair", "beep", "wifi on", "wifi off"):
+        if name not in ("pair", "beep"):
             return False
-        r, _ = await self._request(name)
+        r, _ = await self._request("POST", "/api/" + name)
         return bool(r and r.get("ok"))
+
+    async def wifi_test(self, copy=False):
+        """Start a test of the saved network, or (copy) of this console's own Wi-Fi, which is saved if it works."""
+        r, _ = await self._request("POST", "/local/wifi_copy" if copy else "/api/wifi_test")
+        return r or {"ok": False, "msg": "The Pico didn't answer. Try again."}
+
+    async def wifi_join(self, ssid, password):
+        """Try another network. Saved only if it works. Result: wifi_result(), as for wifi_test()."""
+        r, err = await self._request("POST", "/api/wifi_test", {"ssid": str(ssid)[:32], "pass": str(password)[:63]})
+        return r or {"ok": False, "msg": err or "The Pico didn't answer. Try again."}
+
+    async def wifi_networks(self, search=False):
+        """Networks the Pico sees (2.4 GHz), strongest first. search = look again (a few seconds), None = no answer."""
+        if search:
+            await self._request("POST", "/api/networks/scan")
+        r, _ = await self._request("GET", "/api/networks")
+        return r
+
+    async def wifi_result(self):
+        r, _ = await self._request("GET", "/api/wifi_test")
+        return r

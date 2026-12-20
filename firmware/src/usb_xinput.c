@@ -69,7 +69,7 @@ usbd_class_driver_t const* usbd_app_driver_get_cb(uint8_t* count) {
     return &xinput_driver;
 }
 
-bool xinput_ready(uint8_t idx) {
+static bool xinput_ready(uint8_t idx) {   // enumerated and its IN endpoint free?
     return idx < MAX_PADS && tud_ready() && itfs[idx].opened && !usbd_edpt_busy(0, itfs[idx].ep_in);
 }
 

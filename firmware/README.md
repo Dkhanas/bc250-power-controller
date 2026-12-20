@@ -9,7 +9,7 @@ over USB**; after that, updates come from the page.
    power and only checks BOOTSEL at power-up.
 2. Hold BOOTSEL, plug the Pico into a PC → it shows up as a USB drive `RP2350`. Release BOOTSEL.
 3. Copy **one** firmware file from `release/` onto it. The drive disappears; the Pico runs the new firmware.
-   - `bc250_power_v12.5.3.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
+   - `bc250_power_v12.6.0.uf2` – the firmware. From v12 there is **one file for everyone**: Home Assistant is built in
      (off until you switch it on in Settings) and the optional buzzer is found by itself.
      Up to v11 there were two files (`…_ha.uf2` with Home Assistant); coming from either, settings and paired
      controllers stay, and a Home Assistant set up on `…_ha.uf2` stays on.
@@ -32,7 +32,6 @@ choose the new `bc250_power_vX.Y.Z.uf2`, tap **Update firmware**. Details in the
 | Button short press | stopping | Power key sent again |
 | Button **double click** | any | **Pairing window** for 60 s: a new controller can pair (LED double-blinks) (v9; before: hold 2 s) |
 | Button held 8 s, released (LED stays lit) | off | **Wi-Fi on** for 30 min after the last use of the page (v8) |
-| Controller: **PS + Options** or **Share + Options** held 3 s | any | **Wi-Fi on** for 30 min (long rumble), or **off** if it's on (short rumble) (v12) |
 | Pico gets power (5 V standby on), or new firmware installed | off | **Wi-Fi on** for 30 min, as after the 8 s hold (v9; power-on: not in the "Never" mode) |
 | Button held 5 s | any (PSU on) | PSU off immediately (LED goes dark after 4.5 s of holding) |
 | TPM pin 9 low ≥ 5 s | running/stopping | PSU off, Bluetooth controllers disconnected |
@@ -110,7 +109,6 @@ unplugged). **Don't unplug the PSU before reading it** when something went wrong
   new lines live (Ctrl+C to stop). Commands: `echo s | sudo tee /dev/ttyACM0` (status line),
   `p` (open pairing window), `r` (restart Bluetooth), `c` (clear log), `h` (help). From v10 they work on their own;
   up to v9 only while `sudo cat /dev/ttyACM0` runs in a second window.
-- **UART:** GP0 (pin 1) TX, 115200 baud, with a 3.3 V USB-serial adapter (optional).
 - A status line is logged every 5 min: state, PSU, USB, Bluetooth health, restarts, restored keys, connected pads.
 
 ## Rebuild
@@ -264,7 +262,11 @@ The Pico 2 W's Wi-Fi is now used. Nothing secret is in the code or the repo: set
 If the saved network can't be reached for 5 minutes (wrong password, new router), `BC250-setup` comes back for
 10 minutes so you can fix it, then the Pico tries your network again.
 
-### When Wi-Fi is on (Settings → "Wi-Fi is on")
+### When Wi-Fi is on (Settings → Wi-Fi → "Pico Wi-Fi")
+From v12.6 there are two choices: **Automatic** (the table's "Only while the console is off", plus the hand-over described in
+[v12.6](#v126-changes-20-dec-2026---the-phone-page-works-with-the-console-on)) and **Off** ("Never"). "Always" and "Only when I
+turn it on" became Automatic. Up to v12.5:
+
 | Mode | Wi-Fi runs | Good for |
 |---|---|---|
 | **Only when I turn it on** (default up to v10) | after holding the case button 8 s (console off); off again 30 min after the page was last used | rarely using the page; nothing runs in the background |
@@ -312,7 +314,7 @@ they count as 100 / 70 / 40 / 10 %). Critical triggers the low-battery warning t
 ### Also possible from the BC-250 (log port; up to v12.0 only while no controller is connected)
 `echo 'wifi NETWORK|PASSWORD' | sudo tee /dev/ttyACM0`, `wifi on` (turn on now, 30 min),
 `wifi request` / `wifi whileoff` / `wifi always` / `wifi off` (the mode), `wifi setup` (forget the network, start `BC250-setup`), `mqtt HOST[:PORT] [USER|PASSWORD]`, `mqtt on` / `mqtt off` (v12: off keeps the broker),
-`sound loud|medium|quiet|off`, `beep`, `buzzer` / `buzzer on` / `buzzer auto` (v12), `pin 1234`, `pin off`, `logport always|idle` (v12.1), `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
+`sound loud|medium|quiet|off`, `beep`, `buzzer` / `buzzer on` / `buzzer auto` (v12), `pin 1234`, `pin off`, `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
 
 ### Notes
 - **Wi-Fi and Bluetooth share one radio chip.** If controllers lag with "Always", use "Only while the console is off".
@@ -587,34 +589,8 @@ shorter pulses at the same pitch (`BUZZER_DUTY_MEDIUM` 14 %, `BUZZER_DUTY_QUIET`
 | Pairing window closed, nothing paired | one low beep |
 | Holding past 4.5 s with the console on (force-off warning) | tick every 0.25 s until 5 s |
 | Hold 5 s → force off | long low tone |
-| Holding the case button reaches 8 s (console off) = "let go now: Wi-Fi on" (with the LED staying lit), or the controller combo reaches 3 s | two high beeps |
-| Controller combo → Wi-Fi off | high, then low beep |
+| Holding the case button reaches 8 s (console off) = "let go now: Wi-Fi on" (with the LED staying lit) | two high beeps |
 | "Turn off when not used": 1 minute left | three beeps (with the controller rumble) |
-
-### Wi-Fi on / off from the controller
-Hold one of these on a connected controller for **3 s** (`WIFI_COMBO_MS`):
-
-| Controller | Combo A | Combo B (no Home button needed) |
-|---|---|---|
-| DualSense / DualShock 4 | PS + Options | Create/Share + Options |
-| Xbox | Xbox + Menu | View + Menu |
-| Switch Pro | Home + Plus | Minus + Plus |
-| 8BitDo / generic | Home + Start | Select + Start |
-
-- **Wi-Fi off → on** for 30 min after the last use of the page, exactly like holding the case button 8 s, but from
-  the couch and **also while the console is on**. At the 3 s mark: long rumble (500 ms) + two high beeps. Then open
-  http://bc250.local.
-- **Wi-Fi on → off** right away (also when it's on because of the mode, e.g. "Always", or "Only while the console is
-  off" with the console off). Short rumble (150 ms) + high-low beep. It stays off until you turn it on again (combo,
-  case button 8 s) or the console switches on/off - then the mode decides again.
-- Works in every Wi-Fi mode, "Never" included. Each hold acts once; release and hold again to toggle back.
-- Combo B works on any controller with Select/Start-type buttons, so controllers without a usable Home button
-  (generic pads; Switch Pro, where Bluepad32 may report Home only as a short tap) are covered.
-- The Pico can't hide the buttons from the BC-250: PS opens the Steam menu as usual while you hold; in a game,
-  Select + Start may do something too (use combo A there).
-- With the console off, pressing PS also switches it on (as always) - use combo B or the case button 8 s if you only
-  want Wi-Fi.
-- Log: `controller 1: Wi-Fi combo held 3 s`, then `wifi: turned on for 30 min` or `wifi: turned off from the controller`.
 
 Power-on from a controller, the page or Home Assistant makes no sound (only things you did at the case, plus pairing
 and the auto-off warning).
@@ -665,8 +641,6 @@ SteamOS couldn't reach the Pico during play (Wi-Fi is normally off then).
 - **Every USB identity now has the log port** (Xbox 360, DualShock 4, DualSense, Switch Pro). It comes after the
   controllers, so their interfaces, endpoints, reports and USB IDs are the same as before. What does change: two more
   interfaces, and the device class is "composite" (EF/02/01) instead of 00.
-- **If a controller acts up:** `logport idle` = port only while no controller is connected (as before), `logport always`
-  = default. Saved; takes effect at once (USB re-plugs). With `idle`, switch the controller off to reach the port again.
 - A controller joining or leaving still re-plugs USB (~0.5 s), which closes the port for that moment.
 - On the BC-250, re-run `steamos/install.sh` once: the old rule for `/dev/bc250` only knew the Pico's own USB IDs.
 - Log: `USB now presents: 1 x DualSense + log port`.
@@ -689,11 +663,7 @@ Seen on the real build (17 Dec 2026, v12.1.1): after 47 min of play the Xbox con
 
 ## v12.2 changes (18 Dec 2026) - settings in Game Mode (Decky plugin)
 Not tested on real hardware yet. The plugin is in [`../steamos/decky`](../steamos/README.md#decky-plugin).
-- **USB protocol for programs** on the log port: send `@ID COMMAND`, get one line `#ID {json}` (ID = any number, so the
-  answer can be told apart from log lines). The answers aren't logged. Send an empty line first after opening the port.
-  Commands: `status` and `settings` (same JSON as `/api/status` and `/api/settings`), `set key=value&...` (as POST
-  `/api/settings`), `pair`, `beep`, `wifi on`, `wifi off`. No PIN, like the other log-port commands. Code:
-  `net_usb_api()` in `src/net.c`, `log_task()` in `src/log.c`.
+- The USB protocol of the plugin was replaced in v12.6 (`net_usb_http()`).
 - `/api/status`: `wifi.on` (Wi-Fi running now) and `sig` per controller (dBm, 0 = unknown; Xbox only).
 - Opening the log port shows one greeting line that isn't stored in the log. `h` still prints the help.
 
@@ -712,3 +682,30 @@ decodes report 4, which only older controller firmware (Classic Bluetooth) sends
 standard Battery Service: the Pico reads characteristic 0x2A19 once the controller is ready and then every 5 min
 (`BT_LE_BATTERY_PERIOD_MS`). It is an exact %, so the page shows `70 %` instead of `battery medium`, and 20 % or less gives
 the low-battery warning. Other Bluetooth LE controllers with a Battery Service work too. Log: `... battery 70 %`.
+
+## v12.6 changes (20 Dec 2026) - the phone page works with the console on
+Tested on a PC (the real network code, SteamOS service and page, with simulated Wi-Fi and USB), **not on real hardware yet**.
+Needs `steamos/install.sh` again ([bc250-page service](../steamos/README.md#phone-page-while-the-console-is-on)). Without it
+everything works as in v12.5.
+- **Who shows the page:** console off = the Pico over its Wi-Fi; console on = SteamOS, which passes every request on over USB.
+  The Pico's Wi-Fi is off then. The open page knows both addresses and goes on with the one that answers.
+- **Wi-Fi comes on before the console goes away:** when the shutdown starts (key sent, or `page bye` from SteamOS), and while the
+  case button or the page's power button is held longer than a click (`WIFI_PREPARE_MS`). Force off still cuts at exactly 5 s.
+- **Frozen console:** SteamOS says `page ADDRESS` every 4 s. After 15 s of silence (`PAGE_LOST_MS`) the Pico turns Wi-Fi on and
+  the page shows "Not responding", so you can force it off from the phone. Log: `page: lost the SteamOS page ...`.
+- **Test connection / new network over USB:** joins, tries google.com (`USB_TEST_HOST`), and SteamOS opens the Pico's page. A new
+  network is saved only if joining works. The search for networks also works while Wi-Fi is off.
+- **Wi-Fi modes:** Automatic / Off. **Home Assistant is hidden** and doesn't run; saved broker settings stay
+  (`FEATURE_HOME_ASSISTANT` in `src/config.h`).
+- **Theme button:** System / Light / Dark.
+- **Controller lag:** the log no longer goes to the debug pin GP0 as well. The Pico waited ~3 ms for every line, and Bluepad32 printed
+  lines for every Bluetooth device nearby, also during play (seen in the real log). Those lines are gone from the log too. With a
+  controller connected it searches for others less (`BT_LE_SCAN_PLAY_WINDOW`), and it asks an Xbox controller for a faster link
+  if it is slower than 11.25 ms (`BT_LE_INTERVAL_MAX`). Settings → Status shows the speed.
+- **Removed:** Wi-Fi on / off with a controller combo, `logport`, the `@ID COMMAND` protocol of v12.2, the debug output on GP0.
+- **Log port:** `wifi auto|off|on`; `page ADDRESS|bye|off` (from SteamOS). For programs: `@ID http METHOD PATH PIN BODY` →
+  `#ID CODE LENGTH TYPE`, then LENGTH bytes. PIN: `-` = none, `*` = a program on the console itself (not asked for it).
+  Code: `net_usb_http()` in `src/net.c`. Line length 1200 (was 160).
+- `/api/status`: `wifi.ssid`, `.up`, `.last` (`""` = not tried since power-on, `ok`, or the reason), `.rssi`; `hosts` (Pico,
+  SteamOS); `frozen`. New: `POST /api/prepare`, `/api/wifi_test_done`. Requests from the page at "the other" address are allowed
+  (CORS) only for our own addresses.

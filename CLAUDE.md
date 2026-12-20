@@ -51,7 +51,7 @@ per-version "vN changes" section).
   BT self-repair) writes per-controller slots in `pads.c`; `usb_device.c` reads them and presents a USB identity
   (idle / Xbox 360 via `usb_xinput.c` / raw DS4 / DualSense / Switch Pro passthrough), building descriptors per
   controller group and re-plugging USB whenever the set of controllers changes. Every identity also has a
-  CDC log port (before v12.1 only with no controller; `logport idle` restores that) (`log.c`: 16 KB RAM log that survives a soft reset, plus single-letter commands).
+  CDC log port (`log.c`: 16 KB RAM log that survives a soft reset, plus single-letter commands).
 - **Network:** `net.c` (Wi-Fi modes, HTTP server for the phone page, MQTT/Home Assistant, firmware upload),
   `dhcpd.c` / `dnsd.c` (captive portal for the `BC250-setup` AP), `settings.c` (Wi-Fi / MQTT / PIN etc. in flash).
 - **OTA:** `ota.c` + `partition_table.json` – A/B slots, new image boots "on trial" (TBYB) and is kept only once BT is
@@ -61,7 +61,7 @@ per-version "vN changes" section).
   Adding a web file means adding it to **both** `WEB_FILES` in `firmware/CMakeLists.txt` **and** `FILES` in
   `web/embed.cmake`. Pages are served by `net.c`; keep them small (served from flash through a limited lwIP send buffer).
 - **Buzzer:** `buzzer.c` – auto-detects a piezo on GP18 (optional second leg GP19), tone sequencer, named sounds.
-- stdio goes to UART0 (GP0 TX, 115200); USB is owned by the gamepad/power-key device.
+- stdio goes only into the RAM log (`log.c`), never to a UART: blocking output there delayed controllers (v12.6).
 
 ## Other parts
 
@@ -72,8 +72,10 @@ per-version "vN changes" section).
   there go live on push. It installs into `/etc` (logind power key, `powerkey.py` listener, udev rule `/dev/bc250`,
   `bc250` command, SSH keep-awake, monitor service). `bc250-steamos-setup.sh` is the full SteamOS setup and calls it.
 
-- `steamos/decky/` is the Decky Loader plugin (Game Mode panel). `main.py` speaks the `@ID COMMAND` / `#ID {json}` protocol of
-  `net_usb_api()` over `/dev/bc250`; after editing `src/index.tsx` run `npm run build` and commit `dist/index.js`.
+- `steamos/bc250-page.py` (service `bc250-page`, v12.6) serves the phone page while the console is on and is the **only reader of
+  `/dev/bc250`**: it forwards requests with the `@ID http ...` protocol of `net_usb_http()`, sends `page ADDRESS` every 4 s, answers
+  mDNS for `bc250.local` while the Pico's Wi-Fi is off, and hands the page over at shutdown. `bc250-wifi-read.py` is its root helper.
+- `steamos/decky/` is the Decky Loader plugin (Game Mode panel). `main.py` asks that service through `/run/bc250-page/sock`; after editing `src/index.tsx` run `npm run build` and commit `dist/index.js`.
   `install.sh` copies it to `~/homebrew/plugins/bc250`.
 
 ## Conventions

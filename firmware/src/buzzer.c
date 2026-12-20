@@ -30,7 +30,6 @@ static const step_t s_pair_timeout[] = {{1400, 280}};
 static const step_t s_force_tick[] = {{3000, 15}};
 static const step_t s_force_off[] = {{1200, 600}};
 static const step_t s_wifi_on[] = {{3800, 70}, {0, 70}, {3800, 70}};
-static const step_t s_wifi_off[] = {{3800, 70}, {0, 70}, {2400, 110}};
 static const step_t s_auto_off[] = {{3000, 120}, {0, 120}, {3000, 120}, {0, 120}, {3000, 120}};
 
 #define SEQ(a) {a, sizeof(a) / sizeof(a[0])}
@@ -42,7 +41,7 @@ static const struct {
     [SND_IGNORED] = SEQ(s_ignored),       [SND_PAIR_OPEN] = SEQ(s_pair_open),
     [SND_PAIRED] = SEQ(s_paired),         [SND_PAIR_TIMEOUT] = SEQ(s_pair_timeout),
     [SND_FORCE_TICK] = SEQ(s_force_tick), [SND_FORCE_OFF] = SEQ(s_force_off),
-    [SND_WIFI_ON] = SEQ(s_wifi_on),       [SND_WIFI_OFF] = SEQ(s_wifi_off),
+    [SND_WIFI_ON] = SEQ(s_wifi_on),
     [SND_AUTO_OFF_WARN] = SEQ(s_auto_off),
     [SND_TEST] = SEQ(s_paired),
 };

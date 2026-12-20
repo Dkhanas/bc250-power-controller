@@ -44,11 +44,15 @@ void net_init(void);              // once, after settings_load()
 void net_task(uint32_t now_ms);   // main loop, lock held
 void net_notify_change(void);     // something changed: publish the state soon
 void net_radio_was_reset(void);   // the CYW43 chip was reset (Bluetooth repair): rejoin Wi-Fi
-int net_usb_api(const char* cmd, char* out, int n);   // v12.2: JSON for the Decky plugin over the log port
+// v12.6: a page request from SteamOS over the log port: "METHOD PATH PIN BODY" (PIN: "-" = none, "*" = a program on the
+// console itself, not asked for it). Writes "CODE LENGTH TYPE\n" + body to out; a large body (file, log) is not copied:
+// it is returned in *ext and must be sent right after out (net_usb_http_done() once it has been sent).
+int net_usb_http(const char* cmd, char* out, int n, const uint8_t** ext, uint32_t* ext_len);
+void net_usb_http_done(void);
 void net_print_status(void);      // "net" command on the log port
 void net_wifi_request(void);      // turn Wi-Fi on now (case button 8 s / log port), for WIFI_REQUEST_MS after last use
-void net_console_on(bool on);     // console state, for WIFI_MODE_WHILE_OFF
+void net_console_state(bool on, bool stopping);   // for WIFI_MODE_WHILE_OFF (v12.6: stopping = Wi-Fi on already)
+void net_prepare(void);           // v12.6: the console may be switched off in a moment: get Wi-Fi ready
+void net_page(const char* arg);   // v12.6: "page IP" / "page bye" / "page off" from the BC-250 (its page service)
 void net_console_ready(void);     // v12.5: the BC-250 said `ready`: Wi-Fi off soon (WIFI_MODE_WHILE_OFF)
-bool net_wifi_is_on(void);        // v12: Wi-Fi allowed to run right now (mode or request)
-void net_wifi_off_now(void);      // v12: off now (controller combo), until turned on again or the console turns on/off
 const char* net_mode_name(int mode);

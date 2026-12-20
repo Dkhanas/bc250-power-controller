@@ -67,8 +67,12 @@ pre.log{background:var(--card);border-radius:14px;padding:12px;font:12px/1.45 ui
 #pw.starting{color:var(--acc)}#pw.starting::after{border-top-color:var(--acc);border-right-color:var(--acc);animation:sp 1s linear infinite}
 #pw.stopping{color:var(--warn)}#pw.stopping::after{border-top-color:var(--warn);border-right-color:var(--warn);animation:sp 1s linear infinite reverse}
 #summary,#pwtext{min-height:20px}#pwtext{margin-top:4px;font-size:14px;font-weight:600;color:var(--acc)}
-#theme{position:absolute;top:12px;right:5px;width:44px;height:44px;padding:11px;background:transparent;color:var(--mut)}
-#theme svg{display:block;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#theme{position:absolute;top:12px;right:5px;z-index:5}
+#themebtn{width:44px;height:44px;padding:11px;background:transparent;color:var(--mut)}
+#theme svg{display:block;flex:none;width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#themes{position:absolute;top:44px;right:7px;width:150px;padding:4px;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+#themes button{display:flex;align-items:center;gap:12px;width:100%;margin:0;padding:11px 12px;background:transparent;color:var(--fg);font-weight:400;text-align:left;border-radius:8px}
+#themes button[aria-pressed=true]{background:var(--bg);color:var(--acc);font-weight:600}
 .head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}.head h2{margin:0}
 .head select{width:auto;padding:6px 8px;font-size:14px;color:var(--mut)}.head option{background:var(--card);color:var(--fg)}
 .drop{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid var(--line);background:transparent;color:var(--fg);font-weight:400;text-align:left}

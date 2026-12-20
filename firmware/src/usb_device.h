@@ -20,7 +20,6 @@ extern int8_t usb_map[MAX_PADS];       // pad interface index -> pad slot (pads.
 
 // Ask for a personality showing the pads in slot_mask (bit i = pads[i]); re-plugs if different
 void usb_set_target(usb_personality_t p, uint8_t slot_mask);
-usb_personality_t usb_target_personality(void);
 uint8_t usb_active_mask(void);
 bool usb_switching(void);
 bool usb_has_power_key(void);   // HID power key available right now (instance 0)

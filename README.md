@@ -3,20 +3,16 @@
 A small board that gives an AMD BC-250 (running SteamOS, Bazzite or another systemd Linux) a real power button and Bluetooth controller wake-up.
 A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 
-- **Case button** short press: PSU on (the BC-250 auto-boots) / clean shutdown (USB power key)
-- **Case button held 5 s:** force the PSU off
-- **Wi-Fi (optional):** a phone page / home-screen icon (`http://bc250.local`): power on, shut down, your controllers
-  with battery, pair new ones, forget old ones. **Home Assistant** via MQTT (separate firmware file). Set up from your phone in a minute.
-  Wi-Fi runs only when you want it: only while the console is off (default from v11), on request, always, or never
-- **Low-battery warning:** the controller rumbles and the button LED blinks when a DualSense / DualShock is at 20 % or less
-- **Case button held 8 s (console off):** Wi-Fi on for the phone page
-- **Case button double-click:** pairing window, which accepts a new controller for 60 s. Outside it, controllers in
-  pairing mode are ignored, so you can still pair yours with a phone or PC
-- **Bluetooth controller** (DualSense, DS4, Switch Pro, Xbox, 8BitDo…): pressing PS / Xbox / Home wakes the board,
-  and the controller is passed to the BC-250 over USB (as itself, or as an Xbox 360 pad)
-- **TPM pin 9** of the BC-250 goes low after shutdown -> PSU off after 5 s
-- **Button LED:** slow blink booting, solid running, fast blink shutting down
-- **Second fan** powered from the PSU's 12 V, speed controlled by the BC-250 (J4003)
+| You do | What happens |
+|---|---|
+| Press the case button | Console on. Pressed again: clean shutdown |
+| Hold the case button 5 s | Power cut (only if the console is frozen) |
+| Double-click the case button | A new controller can be paired for 60 s |
+| Press PS / Xbox / Home on a paired controller | Console on |
+| Open `http://bc250.local` on your phone | Power button, controllers with battery, settings. Works with the console on or off |
+
+It also shuts the console down when it isn't used (Settings), warns when a controller battery is low, and runs a second fan.
+The button light blinks slowly while starting, stays on while running, and blinks fast while shutting down.
 
 | Printed board (PCB v12) | Test board (perfboard) |
 |---|---|
@@ -29,7 +25,7 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 | [`firmware/`](firmware/) | Pico 2 W firmware (C, Pico SDK 2.3.1 + Bluepad32). Ready-to-flash file in [`firmware/release/`](firmware/release/) |
 | [`pcb/`](pcb/) | Printed board, v12: KiCad project, Gerbers for JLCPCB / PCBWay / Aisler, notes |
 | [`perfboard/`](perfboard/) | Test board on a 70×90 mm perfboard: hole-by-hole map |
-| [`.github/workflows/`](.github/workflows/) | Automatic firmware build on GitHub; a version tag (`v9`) publishes a Release with the `.uf2` files |
+| [`.github/workflows/`](.github/workflows/) | Automatic firmware build on GitHub; a version tag publishes a Release with the `.uf2` files |
 | [`steamos/`](steamos/README.md) | Console setup (SteamOS, Bazzite, CachyOS ...), one command: case button = full shutdown, `bc250` command, log port without sudo, SSH keep-awake, monitor (temperatures, stutters). Also `bc250-steamos-setup.sh`, the full BC-250 SteamOS setup / after-update script |
 | [`docs/`](docs/) | Build plan (wiring to the BC-250, SteamOS settings, mounting) and [pin drawings](docs/pinout.md) of every connector |
 | [`CHANGELOG.md`](CHANGELOG.md) | Release notes: what's new, fixed and known issues in each firmware and PCB version |
@@ -37,48 +33,31 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 
 ## Quick start
 
-1. **Flash (once, over USB):** hold BOOTSEL on the Pico, plug it into a PC, copy `firmware/release/bc250_power_v12.5.3.uf2`
-   onto the `RP2350` drive and leave it plugged in for 10 s (from v12 one file for everyone: Home Assistant and the
-   optional buzzer are switched on in Settings).
-   Later versions: from the phone page, Settings → Firmware (see [`firmware/README.md`](firmware/README.md#flash-it)).
-2. **BC-250:** AUTO_PWRON jumper on pins 1–2. **On the console, once** (SteamOS, Bazzite, CachyOS ...): in a terminal run
-   `curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash`
-   (case button = full shutdown in Desktop and Game Mode, `bc250` command; see [`steamos/`](steamos/README.md)).
-   `bc250-steamos-setup.sh` users (now in [`steamos/`](steamos/README.md)): it runs this itself (`pico`, `finish`, `post-update`).
-3. **Wire** per [`docs/build-plan.md`](docs/build-plan.md) (Pico GP15 -> PSU, GP17 <- button, GP16 -> LED, GP2 <- TPM pin 9).
-   Pin drawings of every connector (BC-250 J4003 / TPMS1, ATX, board headers, Pico): [`docs/pinout.md`](docs/pinout.md).
-4. **Pair a controller:** double-click the case button (LED double-blinks), then put the controller in
-   pairing mode within 60 s. Pairing turns the BC-250 on if it was off (expected).
-5. **Optional Wi-Fi:** on for 30 min after the Pico gets power (or: console off, hold the case button **8 s**, LED stays
-   lit, release). On your phone tap the
-   Wi-Fi **`BC250-setup`**; the setup page opens by itself. Pick your network, type its password, done. Then open
-   `http://bc250.local` and *Add to Home Screen*. Wi-Fi switches itself off when unused (Settings → "Wi-Fi is on").
+1. **Put the firmware on the Pico** (once): hold its BOOTSEL button, plug it into a PC, copy
+   `firmware/release/bc250_power_v12.6.0.uf2` onto the `RP2350` drive, wait 10 seconds.
+2. **Wire it up:** [`docs/build-plan.md`](docs/build-plan.md), drawings in [`docs/pinout.md`](docs/pinout.md).
+   Put the AUTO_PWRON jumper on pins 1–2.
+3. **On the console** (Desktop Mode, Konsole), paste this once:
+   ```
+   curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash
+   ```
+   The last line tells you if everything works, or what to do. The Pico can be plugged in later: it then gets the console's
+   Wi-Fi by itself.
+4. **Controller:** double-click the case button, then put the controller in pairing mode.
+5. **Phone** (same Wi-Fi): open `http://bc250.local`, then *Add to Home Screen*.
 
-## Downsides and known limitations
+Updates: the phone page, Settings → Firmware (console off).
 
-**Testing status**
-- **Firmware v8 compiles cleanly but hasn't been tested on real hardware yet** (v4 and v5 ran on the real board).
-  Its web page was tested in a browser against a simulated Pico.
-- **Wi-Fi and Bluetooth share one radio chip.** If controllers lag with Wi-Fi "Always", use "Only while the console
-  is off" (Settings). Home Assistant only sees the BC-250 while Wi-Fi is on. Wi-Fi is 2.4 GHz only and adds a little standby power. Until a network is saved (or when it
-  stays unreachable), the Pico runs the open setup Wi-Fi `BC250-setup`; someone nearby could set it up first.
-  `bc250.local` doesn't open on some Android phones: use the Pico's address from your router. Without a PIN (`pin 1234`), anyone on your
-  network can use the web page's buttons.
-- **Battery level only for DualSense / DualShock**; Xbox, Switch Pro and 8BitDo don't report it to the Pico.
-  Its key guard works around a Bluepad32 behaviour: after one failed reconnect Bluepad32 deletes the controller's
-  pairing key, which made controllers "search" forever until re-paired. The Bluetooth repair from v5 stays for
-  real radio hangs. The log (`sudo cat /dev/ttyACM0`) shows which one happened.
-- **Controllers paired before v6 aren't protected until their first successful connection with v6.** If one
-  already lost its key, re-pair it once.
-- **Bluetooth repair takes a moment:** when Bluetooth is stuck, the Pico notices within about 30 s and restarts
-  only Bluetooth, which takes a few more seconds. Until then, PS doesn't reconnect.
-- **The log port stays open with controllers connected from v12.1** (not tested on real hardware yet). If a controller
-  acts up, `bc250 send logport idle` goes back to "only while no controller is connected".
-- **PCB v12 was checked with KiCad DRC, not built yet.** Everything except the ATX header was tested on a built v8 board;
-  v12's ATX pin order matches what was measured there with the real PSU cable.
-  Check the first board with a multimeter before connecting the PSU (see [`pcb/README.md`](pcb/README.md)).
-  Check the first board with a multimeter before connecting the PSU (see [`pcb/README.md`](pcb/README.md)).
-- **The perfboard map (v16) has the ATX header mirrored.** Wire it by wire colour, not by the hole numbers.
+**Something doesn't work?** On the console run `bc250 check`. If the Pico couldn't get your Wi-Fi: switch the console off, connect
+your phone to the Wi-Fi `BC250-setup`, and pick your network.
+
+## Good to know
+
+**Wi-Fi**
+- The Pico needs 2.4 GHz Wi-Fi. It uses it only while the console is off, so it doesn't disturb your controllers.
+- Without a PIN (Settings → PIN) anyone on your network can use the page.
+- `bc250.local` doesn't open on some Android phones: use the address from your router's device list.
+- Until it knows a network, the Pico opens the Wi-Fi `BC250-setup` without a password.
 
 **Controllers**
 - **Whenever a controller joins or leaves, every controller drops for about 0.5 s.** The Pico re-plugs itself on USB
@@ -104,13 +83,15 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
   SteamOS at that moment, which doesn't matter because it's shutting down.
 
 **Hardware**
+- **PCB v12 was checked with KiCad DRC, not built yet.** Check the first board with a multimeter before connecting the PSU (see
+  [`pcb/README.md`](pcb/README.md)).
+- **The perfboard map (v16) has the ATX header mirrored.** Wire it by wire colour, not by the hole numbers.
 - **The Pico is always powered from the PSU's 5 V standby rail,** with its Bluetooth radio on, so the PC draws a little more
   power while "off".
 - **With a normal USB cable, a little standby power can leak into the switched-off BC-250** through the Pico's
   internal diode (its back-panel LEDs may glow faintly). The clean fix is a cable with the red 5 V wire cut, plus
   `USE_VBUS_SENSE 0` in `firmware/src/config.h`.
 - **Specific to the BC-250 and an ATX PSU** (needs AUTO_PWRON, the TPM header and J4003). Other boards need new pin mapping and logic.
-- **No Wi-Fi features** (no web page or remote power-on over the network).
 
 ## ⚠️ Safety notes
 
@@ -124,7 +105,7 @@ A Raspberry Pi Pico 2 W sits on the ATX power supply's 5 V standby rail and:
 
 | | Version | Date |
 |---|---|---|
-| Firmware | v8 – Wi-Fi phone page (setup from the phone, controller list, pairing, forget) + Home Assistant, low-battery warning, pairing window, key guard, Bluetooth repair, event log | 2026-11-06 |
+| Firmware | v12.6.0 | 2026-12-20 |
 | PCB | v12 – v9 ATX pin order (confirmed with the real PSU cable) + gaps between the front headers | 2026-11-06 |
 | Perfboard map | v16 (ATX header mirrored – wire it by wire colour) | 2026-10-18 |
 

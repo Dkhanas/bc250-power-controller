@@ -9,5 +9,5 @@
 #define CONFIG_BLUEPAD32_PLATFORM_CUSTOM
 #define CONFIG_TARGET_PICO_W
 
-// 0 = none, 1 = error, 2 = info (debug log goes to UART0 on GP0, 115200)
+// 0 = none, 1 = error, 2 = info (goes into the log, see log.c)
 #define CONFIG_BLUEPAD32_LOG_LEVEL 2

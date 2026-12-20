@@ -59,7 +59,7 @@ static void set_state(state_t s) {
     if (s == state) return;
     printf("bc250: %s -> %s\n", state_name[state], state_name[s]);
     net_notify_change();
-    net_console_on(s != ST_OFF);
+    net_console_state(s != ST_OFF, s == ST_STOPPING);
     state = s;
     state_since = now_ms();
 }
@@ -569,6 +569,9 @@ static void app_tick(uint32_t t) {
     ext_used = false;
     auto_off_task(t, ev_input || ev_conn || ev_sys || ext || btn != BTN_NONE || (btn_db.stable && !btn_long_fired));   // v11
 
+    // v12.6: held longer than a click = it will shut down or be forced off: Wi-Fi on now, so the page is there in time
+    if (cyw43_ok && state != ST_OFF && btn_db.stable && !btn_long_fired && t - btn_down_at >= CLICK_MAX_MS) net_prepare();
+
     // Hold 5 s: force off, whatever is happening
     if (btn == BTN_LONG && state != ST_OFF) {
         buzzer_play(SND_FORCE_OFF);
@@ -589,21 +592,6 @@ static void app_tick(uint32_t t) {
             buzzer_play(SND_IGNORED);
         }
         return;
-    }
-
-    // v12: Wi-Fi combo held 3 s on a controller: Wi-Fi on (as the 8 s case-button hold, but also while playing),
-    // or off if it is on. Long rumble = on, short = off.
-    int combo_slot = cyw43_ok ? bt_wifi_combo_task(t) : -1;
-    if (combo_slot >= 0) {
-        if (net_wifi_is_on()) {
-            net_wifi_off_now();
-            bt_rumble_ms((uint8_t)combo_slot, 120, 120, 150);
-            buzzer_play(SND_WIFI_OFF);
-        } else {
-            net_wifi_request();
-            bt_rumble_ms((uint8_t)combo_slot, 220, 220, 500);
-            buzzer_play(SND_WIFI_ON);   // at the 3 s mark, while still holding
-        }
     }
 
     // TPM low long enough while the board was up -> it has shut down
@@ -731,7 +719,7 @@ int main(void) {
     gpio_pull_down(PIN_TPM);
 
     led_init();
-    stdio_init_all();   // UART0 on GP0/GP1 (debug log only, nothing needs to be connected)
+    stdio_init_all();
     log_init(watchdog_caused_reboot());   // RAM log, kept across self-restarts
     log_set_status_fn(print_status);
     printf("\nbc250: power controller starting (firmware %s)\n", BC250_FW_VERSION);

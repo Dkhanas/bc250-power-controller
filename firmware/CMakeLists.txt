@@ -29,8 +29,8 @@ pico_sdk_init()
 #   between the two firmware slots (A/B, see partition_table.json). The bootrom only knows MAJOR and MINOR (16 bit),
 #   so the image gets MINOR = MINOR * 100 + PATCH (12.1.3 -> 12, 103): newer still always compares higher.
 set(BC250_FW_MAJOR 12)
-set(BC250_FW_MINOR 5)
-set(BC250_FW_PATCH 3)
+set(BC250_FW_MINOR 6)
+set(BC250_FW_PATCH 0)
 if(BC250_FW_PATCH GREATER 99 OR BC250_FW_MINOR GREATER 654)
     message(FATAL_ERROR "BC250_FW_PATCH must be 0-99 and BC250_FW_MINOR 0-654")
 endif()
@@ -138,9 +138,10 @@ function(bc250_firmware name)
     # v9: version (A/B choice) + SHA-256 hash in the image: the bootrom refuses a damaged firmware
     pico_set_binary_version(${name} MAJOR ${BC250_FW_MAJOR} MINOR ${BC250_FW_IMAGE_MINOR})
     pico_hash_binary(${name})
-    # USB belongs to the gamepad/power-key device, debug log goes to UART0 (GP0 TX)
+    # The log goes to RAM (log.c), read over USB or on the page. v12.6: no copy to the UART (GP0) any more: that stopped the
+    # Pico for ~3 ms per line, also while controllers were in use.
     pico_enable_stdio_usb(${name} 0)
-    pico_enable_stdio_uart(${name} 1)
+    pico_enable_stdio_uart(${name} 0)
     pico_add_extra_outputs(${name})
 endfunction()
 

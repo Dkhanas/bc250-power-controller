@@ -1,0 +1,725 @@
+#!/usr/bin/env python3
+"""BC-250: the phone page while the console is on (firmware v12.6+). Installed by steamos/install.sh as bc250-page.
+
+The page lives in the Pico. While the console is on the Pico's Wi-Fi is off, so this service passes every request on to
+the Pico over USB (/dev/bc250) and the answer back:  phone -> home network -> this service -> USB -> Pico.
+
+ - It tells the Pico "page ADDRESS" every few seconds. Silence = the Pico switches its Wi-Fi on and takes the page over.
+ - On shutdown it says "page bye" and goes on until the Pico is on the Wi-Fi (at most HANDOVER_S).
+ - It answers for the name bc250.local, but only while the Pico's Wi-Fi is off.
+ - A Pico without Wi-Fi gets this console's, whenever it appears (plugged in later, new firmware ...). Nothing to click.
+ - It is the only reader of the port. The Decky panel and the `bc250` command use it through SOCKET (no PIN needed there).
+Only the Python standard library. Runs as the normal user.
+"""
+import collections
+import http.client
+import http.server
+import ipaddress
+import json
+import os
+import re
+import select
+import signal
+import socket
+import socketserver
+import struct
+import subprocess
+import sys
+import termios
+import threading
+import time
+import tty
+import urllib.parse
+
+PORT = os.environ.get("BC250_PORT", "/dev/bc250")
+HTTP_PORT = int(os.environ.get("BC250_HTTP_PORT", "80"))
+SOCKET = os.environ.get("BC250_SOCKET", "/run/bc250-page/sock")
+WIFI_SOCKET = os.environ.get("BC250_WIFI_SOCKET", "/run/bc250-wifi.sock")   # root helper: the console's own Wi-Fi
+NAME = "bc250.local"
+OLD_FIRMWARE_S = 6  # port there this long, never an answer: firmware before v12.6
+ALIVE_S = 4         # "page ADDRESS" this often; the Pico waits 15 s (PAGE_LOST_MS in config.h)
+POLL_S = 4          # the Pico's log lines wake us earlier when something changes
+HANDOVER_S = 10
+MAX_BODY = 900      # the Pico's line buffer is 1200
+PATH_OK = re.compile(r"/[A-Za-z0-9_./-]{0,46}")
+
+
+def say(*a):
+    print(*a, flush=True)
+
+
+class NoAnswer(Exception):
+    pass
+
+
+class Pico:
+    """The USB port. One thread reads it: answers go to the one who asked, everything else is the Pico's log."""
+
+    def __init__(self):
+        self.fd = None
+        self.ask_lock = threading.Lock()      # one request at a time
+        self.write_lock = threading.Lock()
+        self.cond = threading.Condition()
+        self.seq = int(time.time()) % 90000
+        self.want = None                      # id we are waiting for
+        self.answer = None                    # (code, type, body), or False = port went away
+        self.subs = []                        # queues that get the log lines
+        self.on_log = None
+        self.opened_at = self.answered_at = 0.0
+        threading.Thread(target=self._reader, daemon=True).start()
+
+    def _open(self):
+        fd = os.open(PORT, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            tty.setraw(fd)
+            termios.tcflush(fd, termios.TCIFLUSH)
+            os.write(fd, b"\n")   # ends a half line the terminal may have echoed back before it was raw
+        except (OSError, termios.error):
+            os.close(fd)
+            raise OSError("port not ready")
+        return fd
+
+    def _reader(self):
+        while True:
+            try:
+                fd = self._open()
+            except OSError:
+                time.sleep(0.3)   # unplugged, or re-plugged because a controller joined / left
+                continue
+            with self.write_lock:
+                self.fd = fd
+            self.opened_at = time.monotonic()
+            try:
+                self._read(fd)
+            except (OSError, ValueError):
+                pass
+            with self.write_lock:
+                self.fd = None
+                os.close(fd)
+            with self.cond:
+                if self.want is not None:
+                    self.answer = False
+                self.cond.notify_all()
+            time.sleep(0.3)
+
+    def _read(self, fd):
+        buf = b""
+        head, need = None, 0   # an answer's first line, and how many bytes follow it
+        while True:
+            if not select.select([fd], [], [], 5)[0]:
+                continue
+            data = os.read(fd, 65536)
+            if not data:
+                raise OSError("port closed")
+            buf += data
+            while True:
+                if head:
+                    if len(buf) < need:
+                        break
+                    body, buf = buf[:need], buf[need:]
+                    self.answered_at = time.monotonic()
+                    with self.cond:
+                        if head[0] == self.want:
+                            self.answer = (head[1], head[2], body)
+                            self.cond.notify_all()
+                    head = None
+                    continue
+                line, nl, rest = buf.partition(b"\n")
+                if not nl:
+                    break
+                buf = rest
+                m = re.fullmatch(rb"#(\d+) (\d{3}) (\d+) (.*?)\r?", line)
+                if m:
+                    head = (int(m[1]), int(m[2]), m[4].decode("ascii", "replace"))
+                    need = int(m[3])
+                elif line.startswith(b"["):
+                    self._log(line.decode("utf-8", "replace").rstrip("\r"))
+
+    def _log(self, line):
+        if self.on_log:
+            self.on_log(line)
+        with self.cond:
+            for q in self.subs:
+                q.append(line)
+            if self.subs:
+                self.cond.notify_all()
+
+    def write(self, data, timeout=1.0):
+        end = time.monotonic() + timeout
+        with self.write_lock:
+            while data:
+                if self.fd is None:
+                    raise OSError("no port")
+                if not select.select([], [self.fd], [], max(0, end - time.monotonic()))[1]:
+                    raise OSError("port is stuck")
+                data = data[os.write(self.fd, data):]
+
+    def problem(self):
+        """Why there is no answer, and what to do, in plain words."""
+        if not os.path.exists(PORT):
+            return "The Pico isn't connected. Plug its USB cable into the console."
+        if self.fd is not None and self.answered_at < self.opened_at and time.monotonic() - self.opened_at > OLD_FIRMWARE_S:
+            return "The Pico needs newer firmware (v12.6 or later). Turn the console off and update it on the phone page."
+        return "Connecting to the Pico. One moment."
+
+    def line(self, text):
+        """A plain log-port line without an answer. False if the port isn't there."""
+        try:
+            self.write(text.encode() + b"\n")
+            return True
+        except OSError:
+            return False
+
+    def _ask(self, req, timeout):
+        self.seq = (self.seq + 1) % 100000
+        with self.cond:
+            self.want, self.answer = self.seq, None
+        try:
+            self.write(b"@%d http %s\n" % (self.seq, req))
+            with self.cond:
+                self.cond.wait_for(lambda: self.answer is not None, timeout)
+                return self.answer or None
+        except OSError:
+            return None
+        finally:
+            with self.cond:
+                self.want = None
+
+    def ask(self, method, path, pin="*", body="", tries=3, timeout=2.0):
+        """-> (code, content type, body). pin "*" = from this console, the Pico doesn't ask for the PIN."""
+        req = " ".join((method, path, pin, body)).encode()
+        with self.ask_lock:
+            for k in range(tries):
+                r = self._ask(req, timeout)
+                if r:
+                    return r
+                if k + 1 < tries:
+                    time.sleep(0.5)   # re-plugged: the port is back in a moment
+        raise NoAnswer
+
+    def json(self, method, path, body="", **kw):
+        code, _, data = self.ask(method, path, body=body, **kw)
+        r = json.loads(data.decode("utf-8", "replace"))
+        if code != 200 and isinstance(r, dict):
+            r.setdefault("ok", False)
+        return r
+
+
+class Mdns:
+    """Answers "where is bc250.local?" while on. Own small responder: works with or without avahi, and can hand the name
+    over to the Pico at the right moment (the Pico would rename itself if we still answered while it joins)."""
+    GROUP, MPORT = "224.0.0.251", 5353
+    TTL = 10   # short, the name moves
+
+    def __init__(self):
+        self.ip = None
+        self.sock = None
+        self.lock = threading.Lock()
+
+    @staticmethod
+    def _name(n):
+        return b"".join(bytes([len(p)]) + p.encode() for p in n.split(".")) + b"\0"
+
+    def _packet(self, ttl, ident=0, question=b"", flush=0x8000):
+        name = self._name(NAME)
+        a = name + struct.pack("!HHIH", 1, 1 | flush, ttl, 4) + socket.inet_aton(self.ip)
+        # "there is only an IPv4 address": without it iPhones can wait seconds for an IPv6 answer
+        nsec = name + struct.pack("!HHIH", 47, 1 | flush, ttl, len(name) + 3) + name + b"\0\x01\x40"
+        return struct.pack("!6H", ident, 0x8400, 1 if question else 0, 1, 0, 1) + question + a + nsec
+
+    def start(self, ip):
+        with self.lock:
+            if self.sock and self.ip == ip:
+                return
+            self._stop()
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEPORT, 1)
+            except OSError:
+                pass
+            try:
+                s.bind(("", self.MPORT))
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_ADD_MEMBERSHIP,
+                             socket.inet_aton(self.GROUP) + socket.inet_aton(ip))
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(ip))
+                s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
+            except OSError as e:
+                s.close()
+                say("mdns:", e)
+                return
+            s.settimeout(1)
+            self.sock, self.ip = s, ip
+            say(f"{NAME} is now this console ({ip})")
+        threading.Thread(target=self._serve, args=(s,), daemon=True).start()
+
+    def stop(self):
+        with self.lock:
+            self._stop()
+
+    def _stop(self):
+        s, self.sock = self.sock, None
+        if s:
+            try:
+                s.sendto(self._packet(0), (self.GROUP, self.MPORT))   # "forget it"
+            except OSError:
+                pass
+            s.close()
+            say(f"{NAME} given back")
+
+    def _serve(self, s):
+        sent = 0
+        try:
+            while self.sock is s:
+                if sent < 3:   # tell everybody, so that phones drop the Pico's address
+                    s.sendto(self._packet(self.TTL), (self.GROUP, self.MPORT))
+                    sent += 1
+                try:
+                    data, src = s.recvfrom(9000)
+                except TimeoutError:
+                    continue
+                q = self._asked(data)
+                if q is None or self.sock is not s:
+                    continue
+                if src[1] != self.MPORT:   # a simple resolver: answer it directly
+                    s.sendto(self._packet(self.TTL, struct.unpack("!H", data[:2])[0], q, 0), src)
+                else:
+                    s.sendto(self._packet(self.TTL), (self.GROUP, self.MPORT))
+        except OSError:
+            pass   # closed by stop()
+
+    def _asked(self, d):
+        """The question for our name (bytes), None if there isn't one."""
+        try:
+            _, flags, count = struct.unpack("!HHH", d[:6])
+            if flags & 0x8000:
+                return None
+            p = 12
+            for _ in range(min(count, 32)):
+                labels, jumped, at = [], False, p
+                while True:
+                    n = d[at]
+                    if n >= 0xC0:
+                        if not jumped:
+                            p = at + 2
+                        jumped = True
+                        nxt = ((n & 0x3F) << 8) | d[at + 1]
+                        if nxt >= at:
+                            return None
+                        at = nxt
+                        continue
+                    if n == 0:
+                        if not jumped:
+                            p = at + 1
+                        break
+                    labels.append(d[at + 1:at + 1 + n].decode("utf-8", "replace"))
+                    at += 1 + n
+                qtype = struct.unpack("!H", d[p:p + 2])[0]
+                p += 4
+                if ".".join(labels).lower() == NAME and qtype in (1, 28, 255):
+                    return self._name(NAME) + struct.pack("!HH", qtype, 1)
+        except (IndexError, struct.error):
+            pass
+        return None
+
+
+def my_ip():
+    """This console's address in the home network, None without one. Sends nothing."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect((os.environ.get("BC250_ROUTE_TO", "1.1.1.1"), 53))
+        ip = s.getsockname()[0]
+        return None if ip.startswith("127.") and "BC250_ROUTE_TO" not in os.environ else ip
+    except OSError:
+        return None
+    finally:
+        s.close()
+
+
+class App:
+    def __init__(self):
+        self.pico = Pico()
+        self.mdns = Mdns()
+        self.ip = None
+        self.status = {}
+        self.files = {}          # page files by path, for one firmware version
+        self.files_of = None
+        self.listening = False
+        self.stopping = False
+        self.wake = threading.Event()
+        self.test = {"seq": None, "reach": ""}
+        self.gave_wifi = False   # tried once for this Pico
+        self.uptime = 0
+        self.pico.on_log = self._log
+
+    def _log(self, line):
+        if "wifi: " in line or " -> " in line:   # the Pico's Wi-Fi or the console changes: look now, not in 2 s
+            self.wake.set()
+
+    # ---- keeps the Pico informed, and the name with the right one
+    def watch(self):
+        alive_at = 0
+        while not self.stopping:
+            self.wake.clear()
+            self.ip = my_ip()
+            # (status: only a Pico that knows this protocol, firmware v12.6+)
+            if self.listening and self.ip and self.status and time.monotonic() - alive_at >= ALIVE_S - 0.5:
+                if self.pico.line("page " + self.ip):
+                    alive_at = time.monotonic()
+            try:
+                self.status = self.pico.json("GET", "/api/status", tries=1)
+            except (NoAnswer, ValueError):
+                self.status = {}
+            self.first_wifi()
+            if not self.stopping:
+                if self.listening and self.ip and self.status and not self.status.get("wifi", {}).get("on", True):
+                    self.mdns.start(self.ip)
+                else:
+                    self.mdns.stop()
+            self.wake.wait(POLL_S)
+
+    def first_wifi(self):
+        """The Pico has no Wi-Fi yet: give it this console's, once. It tries it and saves it only if it works."""
+        st = self.status
+        if not st:
+            return
+        if st.get("uptime", 0) < self.uptime:
+            self.gave_wifi = False   # restarted, or another Pico
+        self.uptime = st.get("uptime", 0)
+        wifi = st.get("wifi", {})
+        if self.gave_wifi or self.stopping or wifi.get("ssid") != "" or wifi.get("mode") == 3 or st.get("state") != "RUNNING":
+            return
+        self.gave_wifi = True
+        try:
+            code, r = self.copy_wifi()
+        except (NoAnswer, ValueError):
+            self.gave_wifi = False
+            return
+        say("the Pico has no Wi-Fi: trying this console's" if code == 200 else f"the Pico has no Wi-Fi, and: {r}")
+
+    def known_hosts(self):
+        return {NAME, self.ip, *self.status.get("hosts", [])} - {None, ""}
+
+    # ---- page files: the Pico's own (so they always fit its firmware), read over USB once
+    def file(self, path):
+        version = self.status.get("version")
+        if version != self.files_of:
+            self.files, self.files_of = {}, version
+        if path not in self.files:
+            r = self.pico.ask("GET", path)
+            if r[0] != 200 or not version:
+                return r
+            self.files[path] = r
+        return self.files[path]
+
+    # ---- Wi-Fi test: the Pico joins and tries the internet, we try the Pico's page (= what a phone needs)
+    def test_started(self, seq):
+        self.test = {"seq": seq, "reach": ""}
+        threading.Thread(target=self._test, args=(seq,), daemon=True).start()
+
+    def _test(self, seq):
+        end = time.monotonic() + 60
+        while time.monotonic() < end and not self.stopping:
+            time.sleep(0.7)
+            try:
+                t = self.pico.json("GET", "/api/wifi_test")
+            except (NoAnswer, ValueError):
+                continue
+            if t.get("seq") != seq or t.get("state") == "failed":
+                return
+            if t.get("ip") and not self.test["reach"]:
+                self.test["reach"] = "ok" if self._open_pico(t["ip"]) else "failed"
+            if t.get("state") == "ok" and self.test["reach"]:
+                try:
+                    self.pico.ask("POST", "/api/wifi_test_done")
+                except NoAnswer:
+                    pass
+                return
+
+    @staticmethod
+    def _open_pico(ip):
+        for _ in range(3):
+            try:
+                c = http.client.HTTPConnection(ip, int(os.environ.get("BC250_PICO_HTTP_PORT", "80")), timeout=3)
+                c.request("GET", "/api/status")
+                if "hosts" in json.loads(c.getresponse().read()):
+                    return True
+            except (OSError, ValueError, http.client.HTTPException):
+                time.sleep(0.5)
+        return False
+
+    def copy_wifi(self):
+        """This console's own Wi-Fi -> the Pico, which tries it and saves it only if it works."""
+        try:
+            with socket.socket(socket.AF_UNIX) as s:
+                s.settimeout(10)
+                s.connect(WIFI_SOCKET)
+                data = b""
+                while chunk := s.recv(4096):
+                    data += chunk
+            w = json.loads(data)
+        except (OSError, ValueError):
+            return 409, {"ok": False, "msg": "Couldn't read this console's Wi-Fi. Run steamos/install.sh again."}
+        if w.get("error"):
+            return 409, {"ok": False, "msg": w["error"]}
+        return self.start_test(urllib.parse.urlencode({"ssid": w["ssid"], "pass": w["pass"]}))
+
+    def start_test(self, body, pin="*"):
+        code, ctype, data = self.pico.ask("POST", "/api/wifi_test", pin, body, tries=1, timeout=4)
+        if ctype.startswith("application/json"):
+            r = json.loads(data)
+            if code == 200:
+                self.test_started(r["seq"])
+            return code, r
+        return code, data
+
+    # ---- shutdown
+    def shutting_down(self):
+        if os.environ.get("BC250_TEST_SHUTDOWN"):
+            return True
+        if self.status.get("state") == "STOPPING":
+            return True
+        try:
+            r = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True, timeout=2)
+            return r.stdout.strip() in ("stopping", "")
+        except (OSError, subprocess.SubprocessError):
+            return True
+
+    def finish(self):
+        down = self.shutting_down()
+        self.stopping = True
+        self.mdns.stop()
+        if not down:   # restarted / removed: the Pico must not take it for a crash
+            self.pico.line("page off")
+            return
+        say("shutting down: handing the page over to the Pico")
+        end = time.monotonic() + HANDOVER_S
+        said = False
+        while time.monotonic() < end:
+            said = said or self.pico.line("page bye")
+            try:
+                w = self.pico.json("GET", "/api/status", tries=1, timeout=1)["wifi"]
+                if w["up"]:
+                    time.sleep(1.5)   # the Pico announces bc250.local
+                    say("the Pico has the page")
+                    return
+                if w["mode"] == 3 or not w["ssid"]:
+                    return   # Wi-Fi "Off" or never set up: nobody to hand it to
+            except (NoAnswer, ValueError, KeyError):
+                pass
+            time.sleep(0.4)
+        say("the Pico wasn't on the Wi-Fi in time")
+
+
+WAIT_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="3"><title>BC-250</title><meta name="color-scheme" content="light dark">
+<body style="font:18px system-ui,sans-serif;max-width:420px;margin:15vh auto;padding:0 20px;text-align:center">
+<h1>BC-250</h1><p>WHY</p><p style="opacity:.6;font-size:14px">This page goes on by itself.</p>"""
+
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+    timeout = 10
+    app = None
+    local = False   # True on SOCKET: programs on this console
+
+    def log_message(self, *a):
+        pass
+
+    def setup(self):
+        super().setup()
+        if self.local:
+            self.client_address = ("local", 0)
+
+    def send(self, code, data=b"", ctype="application/json", extra=()):
+        if isinstance(data, (dict, list)):
+            data = json.dumps(data).encode()
+        self.close_connection = True
+        try:
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Connection", "close")
+            origin = self.origin()
+            if origin and origin in self.app.known_hosts():
+                self.send_header("Access-Control-Allow-Origin", "http://" + origin)
+                self.send_header("Vary", "Origin")
+            for k, v in extra or (("Cache-Control", "no-store"),):
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:
+            pass   # phone gone
+
+    def origin(self):
+        o = self.headers.get("Origin", "")
+        return o[7:] if o.startswith("http://") else o
+
+    def allowed(self, post):
+        """Only our own pages: not a web site that points a name of its own at this address, or posts here unseen."""
+        if self.local:
+            return True
+        host = re.sub(r":\d+$", "", self.headers.get("Host", "")).lower()
+        try:
+            ipaddress.IPv4Address(host)
+        except ValueError:
+            if "." in host and not host.endswith((".local", ".lan", ".home", ".box", ".internal", ".home.arpa")):
+                return False
+        o = self.origin()
+        return not (post and o) or re.sub(r":\d+$", "", o).lower() == host or o in self.app.known_hosts()
+
+    def path_of(self):
+        p = self.path.split("?")[0]
+        return p if PATH_OK.fullmatch(p) and ".." not in p else None
+
+    def do_OPTIONS(self):
+        self.send(204, extra=(("Access-Control-Allow-Methods", "GET, POST"),
+                              ("Access-Control-Allow-Headers", "X-PIN, Content-Type"),
+                              ("Access-Control-Allow-Private-Network", "true"), ("Access-Control-Max-Age", "600")))
+
+    def do_GET(self):
+        self.answer("GET")
+
+    def do_POST(self):
+        self.answer("POST")
+
+    def answer(self, method):
+        path = self.path_of()
+        if not path or not self.allowed(method == "POST"):
+            return self.send(404, b"not found", "text/plain")
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            size = -1
+        if path == "/api/update":   # firmware file: too big to read, and the Pico restarts after it = power cut
+            return self.send(409, {"ok": False, "msg": "Switch the console off first (the Pico restarts after an update)"})
+        if not 0 <= size <= MAX_BODY:
+            return self.send(404, b"too long", "text/plain")
+        body = self.rfile.read(size).decode("utf-8", "replace") if size else ""
+        try:
+            if self.local and path.startswith("/local/"):
+                return self.local_call(method, path, body)
+            if body and not re.fullmatch(r"[!-~]+", body):   # one line on the port
+                return self.send(404, b"bad form", "text/plain")
+            pin = "*" if self.local else self.headers.get("X-PIN", "")
+            if not self.local and not re.fullmatch(r"[0-9]{1,15}", pin):
+                pin = "-"
+            self.forward(method, path, pin, body)
+        except NoAnswer:
+            why = self.app.pico.problem()
+            if method == "GET" and not path.startswith(("/api/", "/local/")):
+                return self.send(503, WAIT_PAGE.replace("WHY", why).encode(), "text/html; charset=utf-8")
+            self.send(503, why.encode(), "text/plain; charset=utf-8")
+
+    def forward(self, method, path, pin, body):
+        app = self.app
+        if method == "GET" and not path.startswith("/api/"):
+            code, ctype, data = app.file(path)
+            if ctype.startswith("text/html"):
+                app.pico.line("busy")   # somebody opened a page: counts as use (the copy above didn't tell the Pico)
+            return self.send(code, data, ctype, (("Cache-Control", "max-age=60"),))
+        if path == "/api/wifi_test" and method == "POST":
+            code, r = app.start_test(body, pin)
+            return self.send(code, r, "application/json" if isinstance(r, dict) else "text/plain")
+        code, ctype, data = app.pico.ask(method, path, pin, body)
+        if path == "/api/wifi_test" and code == 200:
+            r = json.loads(data)
+            r["reach"] = app.test["reach"] if app.test["seq"] == r.get("seq") else ""
+            if r["state"] == "ok" and app.test["seq"] == r.get("seq") and not r["reach"]:
+                r["state"] = "checking"
+            data = r
+        self.send(code, data, ctype)
+
+    # ---- for the Decky panel and the bc250 command
+    def local_call(self, method, path, body):
+        app = self.app
+        if path == "/local/wifi_copy" and method == "POST":
+            code, r = app.copy_wifi()
+            return self.send(code, r if isinstance(r, dict) else {"ok": False, "msg": r.decode("utf-8", "replace")})
+        q = collections.deque(maxlen=2000)
+        if path == "/local/send" and method == "POST":   # a log-port command -> the lines the Pico printed
+            with app.pico.cond:
+                app.pico.subs.append(q)
+            try:
+                if not app.pico.line("\n" + re.sub(r"[\r\n]+", " ", body)):
+                    raise NoAnswer
+                time.sleep(0.9)
+            finally:
+                with app.pico.cond:
+                    app.pico.subs = [x for x in app.pico.subs if x is not q]
+            return self.send(200, "".join(x + "\n" for x in q).encode(), "text/plain; charset=utf-8")
+        if path == "/local/log":   # the log so far, then new lines until the other side stops reading
+            with app.pico.cond:
+                app.pico.subs.append(q)
+            try:
+                data = app.pico.ask("GET", "/api/log")[2]
+                self.close_connection = True
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Connection", "close")
+                self.end_headers()
+                self.wfile.write(data)
+                while True:
+                    with app.pico.cond:
+                        app.pico.cond.wait_for(lambda: q, 5)
+                        out = "".join(q.popleft() + "\n" for _ in range(len(q)))
+                    self.wfile.write(out.encode())
+                    self.wfile.flush()
+                    if not out and select.select([self.connection], [], [], 0)[0]:
+                        return   # closed
+            except OSError:
+                return
+            finally:
+                with app.pico.cond:
+                    app.pico.subs = [x for x in app.pico.subs if x is not q]
+        self.send(404, b"not found", "text/plain")
+
+
+class LocalHandler(Handler):
+    local = True
+
+
+class Web(http.server.ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+
+class Local(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+def main():
+    app = Handler.app = App()
+    done = threading.Event()
+    for s in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(s, lambda *_: done.set())
+    try:
+        os.unlink(SOCKET)
+    except FileNotFoundError:
+        pass
+    old = os.umask(0o177)   # only this user
+    local = Local(SOCKET, LocalHandler)
+    os.umask(old)
+    threading.Thread(target=local.serve_forever, daemon=True).start()
+    threading.Thread(target=app.watch, daemon=True).start()
+
+    told = False
+    while not done.is_set():
+        if not app.listening:
+            try:
+                web = Web(("", HTTP_PORT), Handler)
+                threading.Thread(target=web.serve_forever, daemon=True).start()
+                app.listening = True
+                app.wake.set()
+                say(f"phone page on port {HTTP_PORT}")
+            except OSError as e:
+                if not told:
+                    say(f"port {HTTP_PORT} is taken ({e}): no phone page while the console is on; trying again")
+                told = True
+        done.wait(None if app.listening else 30)
+    app.finish()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

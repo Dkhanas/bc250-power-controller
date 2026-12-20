@@ -131,7 +131,7 @@ Top view, USB at the top (on the board the USB end faces the front):
 ```
 | Pin | Name | Job |
 |---|---|---|
-| 1 | GP0 | optional debug UART TX (115200) |
+| 1 | GP0 | not used |
 | 4 | GP2 | TPM pin 9 via R3 220 Ω (high = running) |
 | 20 | GP15 | R1 1 kΩ → Q1 → PS_ON (high = PSU on) |
 | 21 | GP16 | button LED+ (PWM) |

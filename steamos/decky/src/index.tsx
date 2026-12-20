@@ -1,9 +1,17 @@
 import { addEventListener, callable, definePlugin, removeEventListener, toaster } from "@decky/api";
 import {
-  ButtonItem, DropdownItem, Field, PanelSection, PanelSectionRow, ToggleField,
+  ButtonItem, DialogBody, DialogButton, DialogButtonPrimary, DialogHeader, DropdownItem, Field, Focusable, ModalRoot, PanelSection,
+  PanelSectionRow, showModal, Spinner, TextField, ToggleField,
 } from "@decky/ui";
-import { useEffect, useRef, useState } from "react";
-import { FaBatteryEmpty, FaBatteryFull, FaBatteryHalf, FaBatteryQuarter, FaBatteryThreeQuarters, FaPlug, FaPowerOff } from "react-icons/fa";
+import { useEffect, useRef, useState, type CSSProperties, type JSX as ReactJSX, type ReactNode } from "react";
+import {
+  FaBolt, FaClock, FaFan, FaGamepad, FaLock, FaMicrochip, FaMobileAlt, FaPowerOff, FaThermometerHalf, FaVolumeUp, FaWifi,
+} from "react-icons/fa";
+
+declare global { namespace JSX {   // for <div>, <svg> and children
+  interface IntrinsicElements extends ReactJSX.IntrinsicElements {}
+  interface ElementChildrenAttribute { children: {} }
+} }
 
 interface Controller {
   addr: string; name: string; conn: boolean; bat: number; lvl: string; chg: boolean; usb: boolean; sig?: number;
@@ -14,11 +22,12 @@ interface Status {
   version: string;
   ctrls: Controller[];
   pair: { active: boolean; left: number; seq: number; result: string; name: string };
-  wifi: { mode: number; on: boolean; off_in: number };
+  // last: how the last connection ended ("" = not tried yet, "ok", or what went wrong); rssi from then
+  wifi: { mode: number; on: boolean; off_in: number; ssid?: string; up?: boolean; last?: string; rssi?: number };
   auto_off: { min: number; in: number };
 }
 interface Settings {
-  mqtt_host: string; auto_off: number; wifi_mode: number; ha_on: boolean; sound: number;
+  auto_off: number; wifi_mode: number; sound: number;
   buzzer: { usable: boolean };
 }
 interface Temps { gpu: number | null; cpu: number | null; watt: number | null; front: number | null; back: number | null }
@@ -28,38 +37,206 @@ const getState = callable<[with_settings: boolean], State>("get_state");
 const setSetting = callable<[key: string, value: number], boolean>("set_setting");
 const action = callable<[name: string], boolean>("action");
 
+interface Test { state?: string; ok?: boolean; seq?: number; ssid?: string; msg?: string; ip?: string; inet?: string; reach?: string; fresh?: boolean }
+const wifiTest = callable<[copy: boolean], Test>("wifi_test");
+const wifiJoin = callable<[ssid: string, password: string], Test>("wifi_join");
+interface Net { ssid: string; rssi: number; lock: boolean }
+const wifiNetworks = callable<[search: boolean], { scanning: boolean; list: Net[] } | null>("wifi_networks");
+const wifiResult = callable<[], Test | null>("wifi_result");
+
 const AUTO_OFF = [[0, "Never"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"]] as const;
 const SOUND = [[0, "Loud"], [3, "Medium"], [1, "Quiet"], [2, "Off"]] as const;
-const WIFI = [[1, "While the console is off"], [0, "Always"], [2, "Only when I turn it on"], [3, "Never"]] as const;
 const options = (list: readonly (readonly [number, string])[]) => list.map(([data, label]) => ({ data, label }));
 
 const LEVEL: Record<string, number> = { full: 100, medium: 70, low: 40, critical: 10 };
 
-// Faded = level from when it was last connected, red = 20 % or less
-function BatteryIcon({ c }: { c: Controller }) {
-  if (c.conn && c.usb) return <FaPlug />;
+const GREEN = "#59bf40", RED = "#f2665a", YELLOW = "#f5b942", MUTED = "rgba(255,255,255,.55)";
+
+// Round coloured icon in front of a line
+function Badge({ color, children }: { color: string; children: ReactNode }) {
+  return <div style={{ width: 34, height: 34, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
+    fontSize: 17, color, background: `color-mix(in srgb, ${color} 18%, transparent)` }}>{children}</div>;
+}
+
+// Battery as a bar. Faded = level from when it was last connected, red = 20 % or less
+function Battery({ c }: { c: Controller }) {
   const old = !c.conn || (!c.lvl && c.bat < 0);
-  const p = old ? LEVEL[c.last_lvl ?? ""] ?? c.last ?? -1 : LEVEL[c.lvl] ?? c.bat;
+  const p = c.conn && c.usb ? 100 : old ? LEVEL[c.last_lvl ?? ""] ?? c.last ?? -1 : LEVEL[c.lvl] ?? c.bat;
   if (p < 0) return null;
-  const Icon = p > 85 ? FaBatteryFull : p > 60 ? FaBatteryThreeQuarters : p > 35 ? FaBatteryHalf : p > 10 ? FaBatteryQuarter : FaBatteryEmpty;
-  return <Icon size="1.4em" color={p <= 20 ? "#f28b82" : undefined} opacity={old ? 0.5 : 1} />;
+  const color = p <= 20 ? RED : p <= 40 ? YELLOW : GREEN;
+  return <div style={{ display: "flex", alignItems: "center", gap: 8, opacity: old ? 0.45 : 1, marginTop: 5 }}>
+    <div style={{ flex: 1, height: 6, borderRadius: 3, background: "rgba(255,255,255,.15)", overflow: "hidden" }}>
+      <div style={{ width: p + "%", height: "100%", borderRadius: 3, background: color }} />
+    </div>
+    <span style={{ minWidth: 38, textAlign: "right", whiteSpace: "nowrap" }}>{c.conn && c.usb ? "cable" : c.chg ? <><FaBolt size=".8em" /> {p} %</> : p + " %"}</span>
+  </div>;
 }
 
 // Connected first, then by name
 const sorted = (list: Controller[]) => [...list].sort((a, b) =>
   Number(b.conn) - Number(a.conn) || a.name.localeCompare(b.name) || (a.addr < b.addr ? -1 : 1));
 
-function battery(c: Controller): string {
-  const last = c.last !== undefined && c.last >= 0 ? "last: " + (c.last_lvl || c.last + " %") : "";
-  if (!c.conn) return "not connected" + (last && " · " + last);
-  const parts: string[] = [];
-  if (c.usb) parts.push("cable");
-  else if (c.lvl) parts.push("battery " + c.lvl);
-  else if (c.bat >= 0) parts.push(c.bat + " %");
-  else if (last) parts.push(last);
-  if (c.chg) parts.push("charging");
-  if (c.sig) parts.push("signal " + (c.sig >= -70 ? "good" : c.sig >= -80 ? "fair" : "weak") + " (" + c.sig + " dBm)");
-  return parts.join(" · ") || "connected";
+function Tile({ icon, value, unit, hot }: { icon: ReactNode; value: number | null; unit: string; hot?: number }) {
+  const color = hot && value !== null ? (value >= hot ? RED : value >= hot - 10 ? YELLOW : undefined) : undefined;
+  return <div style={{ flex: 1, minWidth: 0, textAlign: "center", padding: "9px 2px 8px", borderRadius: 8, background: "rgba(255,255,255,.07)" }}>
+    <div style={{ fontSize: 14, color: MUTED, height: 18 }}>{icon}</div>
+    <div style={{ fontSize: 17, fontWeight: 700, color, whiteSpace: "nowrap" }}>{value ?? "–"}<span style={{ fontSize: 11, fontWeight: 400, color: MUTED }}> {unit}</span></div>
+  </div>;
+}
+
+// Four bars, as on the phone page
+function Bars({ rssi }: { rssi: number }) {
+  const n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
+  return <svg viewBox="0 0 16 12" width="20" style={{ flex: "none" }} fill="currentColor">
+    {[0, 1, 2, 3].map((i) => <rect key={i} x={i * 4} y={9 - i * 3} width={3} height={3 + i * 3} rx={1} opacity={i < n ? 1 : 0.3} />)}
+  </svg>;
+}
+
+// Result of a Wi-Fi test in plain words
+function testText(t: Test): string {
+  if (t.state !== "ok") return `${t.ssid ? `Couldn't connect to ${t.ssid}: ` : ""}${t.msg || "no answer"}.`;
+  if (t.reach !== "ok") return `Connected to ${t.ssid}, but your phone can't reach the Pico there. Is it a guest network?`;
+  return t.inet === "ok" ? `Connected to ${t.ssid}. Everything works.` : `Connected to ${t.ssid}. It has no internet, but the phone page works.`;
+}
+// Starts a test and waits for its result
+async function runTest(begin: Promise<Test>): Promise<{ good: boolean; text: string }> {
+  try {
+    const start = await begin;
+    if (start.seq === undefined) return { good: false, text: start.msg || "The Pico didn't answer. Try again." };
+    for (let k = 0; k < 60; k++) {
+      await new Promise((r) => setTimeout(r, 1000));
+      const t = await wifiResult();
+      if (!t || t.state === "checking") continue;
+      if (t.seq === start.seq) return { good: t.state === "ok" && t.reach === "ok", text: testText(t) };
+      break;
+    }
+  } catch (e) { /* said below */ }
+  return { good: false, text: "No result. Try again." };
+}
+
+function Result({ r }: { r: { good: boolean; text: string } }) {
+  const color = r.good ? GREEN : RED;
+  return <div style={{ margin: "6px 0", padding: "9px 12px", borderRadius: 8, fontSize: 13, lineHeight: 1.35, borderLeft: `3px solid ${color}`,
+    background: `color-mix(in srgb, ${color} 14%, transparent)` }}>{r.text}</div>;
+}
+
+// Pick a network, type its password, connect. Saved only if it works.
+function WifiModal({ closeModal, current }: { closeModal?: () => void; current: string }) {
+  const [nets, setNets] = useState<Net[] | null>(null);   // null = still looking
+  const [net, setNet] = useState<Net | null>(null);       // chosen; ssid "" = type the name
+  const [name, setName] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState("");                   // name of the network being tried
+  const [result, setResult] = useState<{ good: boolean; text: string } | null>(null);
+  const alive = useRef(true);
+  const look = async () => {
+    setNets(null);
+    for (let k = 0; k < 12 && alive.current; k++) {
+      let r = null;
+      try { r = await wifiNetworks(k === 0); } catch (e) { /* again */ }
+      if (r && !r.scanning && (r.list.length > 0 || k > 3)) { if (alive.current) setNets(r.list); return; }
+      await new Promise((x) => setTimeout(x, 1000));
+    }
+    if (alive.current) setNets([]);
+  };
+  useEffect(() => { look(); return () => { alive.current = false; }; }, []);
+
+  const go = async (label: string, begin: () => Promise<Test>) => {
+    setBusy(label);
+    setResult(null);
+    const r = await runTest(begin());
+    if (!alive.current) { toaster.toast({ title: "Pico Wi-Fi", body: r.text }); return; }   // window closed meanwhile
+    setBusy("");
+    setResult(r);
+  };
+  const ssid = net?.ssid || name.trim();
+  const pick = (n: Net) => {
+    setResult(null);
+    setPassword("");
+    setNet(n);
+    if (n.ssid && !n.lock) go(n.ssid, () => wifiJoin(n.ssid, ""));
+  };
+  const row: CSSProperties = { display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", margin: "0 0 6px", padding: "10px 14px" };
+  const grow: CSSProperties = { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+
+  let body: ReactNode;
+  if (busy) {
+    body = <div style={{ textAlign: "center", padding: "30px 0" }}><Spinner style={{ width: 40 }} /><div style={{ marginTop: 14 }}>Connecting to {busy}…</div>
+      <div style={{ color: MUTED, fontSize: 13, marginTop: 4 }}>Up to 30 seconds</div></div>;
+  } else if (result?.good) {
+    body = <><Result r={result} /><DialogButtonPrimary style={{ marginTop: 10 }} onClick={() => closeModal?.()}>Done</DialogButtonPrimary></>;
+  } else if (net && (net.lock || !net.ssid)) {
+    body = <>
+      {result && <Result r={result} />}
+      {!net.ssid && <TextField label="Network name" value={name} focusOnMount onChange={(e) => setName(e.target.value)} />}
+      <TextField label={net.ssid ? `Password for ${net.ssid}` : "Password (empty if it has none)"} value={password} bIsPassword focusOnMount={!!net.ssid}
+        onChange={(e) => setPassword(e.target.value)} />
+      <Focusable style={{ display: "flex", gap: 10, marginTop: 14 }} flow-children="horizontal">
+        <DialogButton onClick={() => { setNet(null); setResult(null); }}>Back</DialogButton>
+        <DialogButtonPrimary disabled={!ssid || (net.lock ? password.length < 8 : password.length > 0 && password.length < 8)}
+          onClick={() => go(ssid, () => wifiJoin(ssid, password))}>Connect</DialogButtonPrimary>
+      </Focusable>
+    </>;
+  } else {
+    body = <>
+      {result && <Result r={result} />}
+      <DialogButton style={row} onClick={() => go("this console's Wi-Fi", () => wifiTest(true))}>
+        <FaGamepad /><span style={grow}>Same Wi-Fi as this console</span><span style={{ fontSize: 12, opacity: .7 }}>no password needed</span>
+      </DialogButton>
+      <div style={{ color: MUTED, fontSize: 13, margin: "12px 2px 6px" }}>{nets === null ? "Looking for networks…" : nets.length ? "Or choose one" : "No networks found"}</div>
+      {nets?.map((n) => <DialogButton key={n.ssid} style={row} onClick={() => pick(n)}>
+        <Bars rssi={n.rssi} /><span style={grow}>{n.ssid}</span>
+        {n.ssid === current && <span style={{ fontSize: 12, color: GREEN }}>used now</span>}{n.lock && <FaLock size={12} />}
+      </DialogButton>)}
+      {nets && <DialogButton style={row} onClick={() => pick({ ssid: "", rssi: 0, lock: false })}><FaWifi /><span style={grow}>Type a name…</span></DialogButton>}
+      {nets && <DialogButton style={row} onClick={look}><FaClock /><span style={grow}>Search again</span></DialogButton>}
+      <div style={{ color: MUTED, fontSize: 12, marginTop: 8 }}>The Pico sees only 2.4 GHz networks. Choose one your phone uses too.</div>
+    </>;
+  }
+  return <ModalRoot closeModal={closeModal} onCancel={closeModal}>
+    <DialogHeader>Wi-Fi for the phone page</DialogHeader>
+    <DialogBody>{body}</DialogBody>
+  </ModalRoot>;
+}
+
+function PhoneSection({ st, cfg, change }: { st: Status; cfg: Settings; change: (key: "wifi_mode", value: number) => void }) {
+  const [testing, setTesting] = useState(false);
+  const [result, setResult] = useState<{ good: boolean; text: string } | null>(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const test = async (copy: boolean) => {
+    setTesting(true);
+    setResult(null);
+    const r = await runTest(wifiTest(copy));
+    if (alive.current) { setTesting(false); setResult(r); } else toaster.toast({ title: "Pico Wi-Fi", body: r.text });   // the menu was closed
+  };
+  const w = st.wifi;
+  const on = cfg.wifi_mode !== 3;
+  const broken = !w.ssid || (w.last !== "" && w.last !== "ok");   // "" = not tried yet
+  return (
+    <PanelSection title="Phone page">
+      <PanelSectionRow>
+        <Field focusable icon={<Badge color={!on ? "#9aa0a6" : broken ? RED : GREEN}><FaMobileAlt /></Badge>}
+          label={!on ? "Only while the console is on" : !w.ssid ? "Wi-Fi isn't set up" : broken ? "Wi-Fi doesn't work" : "Ready"}
+          description={<div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            {on && !broken && !!w.rssi && <Bars rssi={w.rssi} />}
+            <span>{!on ? "Open bc250.local on your phone" : !w.ssid ? "Press the button below" : broken ? `${w.ssid}: ${w.last}` : `${w.ssid} · open bc250.local`}</span>
+          </div>} />
+      </PanelSectionRow>
+      {on && <PanelSectionRow>
+        <ButtonItem layout="below" bottomSeparator="none" disabled={testing} onClick={() => test(broken)}>
+          {testing ? "One moment, up to 30 s…" : broken ? "Use this console's Wi-Fi" : "Test connection"}
+        </ButtonItem>
+      </PanelSectionRow>}
+      {on && <PanelSectionRow>
+        <ButtonItem layout="below" disabled={testing} onClick={() => showModal(<WifiModal current={w.ssid ?? ""} />)}>Choose another Wi-Fi</ButtonItem>
+      </PanelSectionRow>}
+      {result && <PanelSectionRow><Result r={result} /></PanelSectionRow>}
+      <PanelSectionRow>
+        <ToggleField label="Works when console is off" checked={on} onChange={(v) => change("wifi_mode", v ? 1 : 3)} />
+      </PanelSectionRow>
+    </PanelSection>
+  );
 }
 
 function Content() {
@@ -85,10 +262,10 @@ function Content() {
             if (r.settings) { setCfg(r.settings); haveCfg = true; }
           } else if (++misses.current >= 2) {   // one miss is normal while USB re-plugs
             haveCfg = false;
-            setProblem(r.error || "no_answer");
+            setProblem(r.error || "The Pico didn't answer. One moment.");
           }
         } catch (e) {
-          if (alive && ++misses.current >= 2) setProblem("backend");
+          if (alive && ++misses.current >= 2) setProblem("The plugin stopped. Restart the console.");
         }
       }
       if (alive) timer = window.setTimeout(tick, 2000);
@@ -97,11 +274,11 @@ function Content() {
     return () => { alive = false; window.clearTimeout(timer); };
   }, []);
 
-  const change = async (key: "auto_off" | "sound" | "wifi_mode" | "ha_on", value: number) => {
+  const change = async (key: "auto_off" | "sound" | "wifi_mode", value: number) => {
     const old = cfg;
     if (!old) return;
     busy.current = true;
-    setCfg({ ...old, [key]: key === "ha_on" ? value === 1 : value } as Settings);
+    setCfg({ ...old, [key]: value } as Settings);
     let ok = false;
     try { ok = await setSetting(key, value); } catch (e) { /* shown below */ }
     busy.current = false;
@@ -117,12 +294,9 @@ function Content() {
   };
 
   if (problem) {
-    const text: Record<string, string> = {
-      no_port: "The Pico's USB port (/dev/bc250) isn't there. Check the USB cable, and run steamos/install.sh once.",
-      no_answer: "The Pico doesn't answer. This panel needs firmware v12.2 or newer.",
-      backend: "The plugin's background part isn't running. Restart the console.",
-    };
-    return <PanelSection title="Not connected"><PanelSectionRow><Field description={text[problem] ?? problem} /></PanelSectionRow></PanelSection>;
+    return <PanelSection><PanelSectionRow>
+      <Field focusable icon={<Badge color={RED}><FaPowerOff /></Badge>} label="Not connected" description={problem} />
+    </PanelSectionRow></PanelSection>;
   }
   if (!s?.status || !cfg) return <PanelSection><PanelSectionRow><Field label="Reading the Pico…" /></PanelSectionRow></PanelSection>;
 
@@ -131,73 +305,56 @@ function Content() {
   const auto = options(AUTO_OFF);
   if (!auto.some((o) => o.data === cfg.auto_off)) auto.push({ data: cfg.auto_off, label: cfg.auto_off + " minutes" });
   const left = st.auto_off.in;
-  const ha = cfg.mqtt_host !== "";
 
   return (
     <>
-      {cfg.auto_off > 0 && left >= 0 && <PanelSection>
-        <PanelSectionRow>
-          <Field label={left <= 60 ? `Turns off in ${left} s` : `Turns off in ${Math.ceil(left / 60)} min`}
-            description="if not used. Any controller button starts the time over." focusable><FaPowerOff /></Field>
-        </PanelSectionRow>
-      </PanelSection>}
+      <PanelSection>
+        {t && <PanelSectionRow>
+          <div style={{ display: "flex", gap: 6, padding: "4px 0 8px" }}>
+            <Tile icon={<FaThermometerHalf />} value={t.gpu} unit="°C" hot={85} />
+            <Tile icon={<FaMicrochip />} value={t.cpu} unit="°C" hot={90} />
+            <Tile icon={<FaBolt />} value={t.watt} unit="W" />
+            <Tile icon={<FaFan />} value={t.front} unit="" />
+          </div>
+        </PanelSectionRow>}
+        {cfg.auto_off > 0 && left >= 0 && <PanelSectionRow>
+          <Field focusable icon={<Badge color={left <= 300 ? RED : YELLOW}><FaPowerOff /></Badge>}
+            label={left <= 60 ? `Turns off in ${left} s` : `Turns off in ${Math.ceil(left / 60)} min`} description="Press any button to stay on" />
+        </PanelSectionRow>}
+      </PanelSection>
 
       <PanelSection title="Controllers">
-        {st.ctrls.length === 0 && <PanelSectionRow><Field label="None paired yet" /></PanelSectionRow>}
+        {st.ctrls.length === 0 && <PanelSectionRow><Field icon={<Badge color="#9aa0a6"><FaGamepad /></Badge>} label="None yet" description="Pair one with the button below" /></PanelSectionRow>}
         {sorted(st.ctrls).map((c) => (
-          <PanelSectionRow key={c.addr}><Field label={c.name} description={battery(c)} focusable><BatteryIcon c={c} /></Field></PanelSectionRow>
+          <PanelSectionRow key={c.addr}>
+            <Field focusable icon={<Badge color={c.conn ? GREEN : "#9aa0a6"}><FaGamepad /></Badge>} label={c.name}
+              description={<div>
+                <div>{!c.conn ? "Not connected" : c.sig && c.sig < -80 ? "Connected · weak signal, move closer" : "Connected"}</div>
+                <Battery c={c} />
+              </div>} />
+          </PanelSectionRow>
         ))}
         <PanelSectionRow>
           <ButtonItem layout="below" disabled={st.pair.active}
-            description={st.pair.active ? "Put the new controller in pairing mode now." : undefined}
+            description={st.pair.active ? "Hold the pairing button on the new controller now." : undefined}
             onClick={() => run("pair", "Pairing didn't start. Try again.")}>
-            {st.pair.active ? `Waiting for a controller… ${st.pair.left} s` : "Pair a new controller"}
+            {st.pair.active ? `Waiting… ${st.pair.left} s` : "Add a controller"}
           </ButtonItem>
         </PanelSectionRow>
       </PanelSection>
 
-      <PanelSection title="Power">
+      <PhoneSection st={st} cfg={cfg} change={change} />
+
+      <PanelSection title="Settings">
         <PanelSectionRow>
-          <DropdownItem label="Turn off when not used" rgOptions={auto} selectedOption={cfg.auto_off}
+          <DropdownItem icon={<FaClock />} label="Turn off when not used" layout="below" rgOptions={auto} selectedOption={cfg.auto_off}
             onChange={(o) => change("auto_off", o.data)} />
         </PanelSectionRow>
-      </PanelSection>
-
-      <PanelSection title="Sounds">
-        <PanelSectionRow>
-          <DropdownItem label="Buzzer" rgOptions={options(SOUND)} selectedOption={cfg.sound} disabled={!cfg.buzzer.usable}
-            description={cfg.buzzer.usable ? undefined : "No buzzer connected"} onChange={(o) => change("sound", o.data)} />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" disabled={!cfg.buzzer.usable || cfg.sound === 2}
-            onClick={() => run("beep", "No sound: the Pico didn't play it.")}>Test</ButtonItem>
-        </PanelSectionRow>
-      </PanelSection>
-
-      <PanelSection title="Pico Wi-Fi">
-        <PanelSectionRow>
-          <DropdownItem label="Wi-Fi is on" rgOptions={options(WIFI)} selectedOption={cfg.wifi_mode}
-            description="For the phone page. It shares the radio with the controllers."
-            onChange={(o) => change("wifi_mode", o.data)} />
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ButtonItem layout="below" onClick={() => run(st.wifi.on ? "wifi off" : "wifi on", "The Pico didn't answer. Try again.")}>
-            {st.wifi.on ? "Turn off now" : "Turn on for 30 minutes"}
-          </ButtonItem>
-        </PanelSectionRow>
-        <PanelSectionRow>
-          <ToggleField label="Home Assistant" checked={cfg.ha_on} disabled={!ha}
-            description={ha ? undefined : "Set the broker on the phone page first"}
-            onChange={(v) => change("ha_on", v ? 1 : 0)} />
-        </PanelSectionRow>
-      </PanelSection>
-
-      <PanelSection title="Info">
-        {t && <PanelSectionRow>
-          <Field label="Temperatures" focusable
-            description={`GPU ${t.gpu ?? "–"} °C · CPU ${t.cpu ?? "–"} °C · ${t.watt ?? "–"} W · fans ${t.front ?? "–"} / ${t.back ?? "–"} rpm`} />
+        {cfg.buzzer.usable && <PanelSectionRow>
+          <DropdownItem icon={<FaVolumeUp />} label="Beeps" layout="below" rgOptions={options(SOUND)} selectedOption={cfg.sound}
+            onChange={async (o) => { await change("sound", o.data); if (o.data !== 2) action("beep"); }} />
         </PanelSectionRow>}
-        <PanelSectionRow><Field label="Pico firmware" description={st.version} focusable /></PanelSectionRow>
+        <PanelSectionRow><div style={{ textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" }}>Pico {st.version}</div></PanelSectionRow>
       </PanelSection>
     </>
   );
@@ -214,12 +371,26 @@ function autoOffWarning(min: number) {
   });
 }
 
+// Sent by main.py once after the console has started
+function wifiProblem(problem: string) {
+  toaster.toast({
+    title: problem === "none" ? "The Pico has no Wi-Fi" : "The Pico can't join your Wi-Fi",
+    body: "To fix it: ... button, plug icon, BC-250, \"Use this console's Wi-Fi\".",
+    icon: <FaWifi />,
+    duration: 10000,
+  });
+}
+
 export default definePlugin(() => {
+  addEventListener<[problem: string]>("wifi_problem", wifiProblem);
   addEventListener<[min: number]>("auto_off_warning", autoOffWarning);
   return {
     name: "BC-250",
     content: <Content />,
     icon: <FaPowerOff />,
-    onDismount() { removeEventListener<[min: number]>("auto_off_warning", autoOffWarning); },
+    onDismount() {
+      removeEventListener<[min: number]>("auto_off_warning", autoOffWarning);
+      removeEventListener<[problem: string]>("wifi_problem", wifiProblem);
+    },
   };
 });

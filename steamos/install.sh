@@ -2,7 +2,7 @@
 # BC-250 power controller - console side, one-time setup (re-run to update).
 # For SteamOS, Bazzite, CachyOS, Fedora, Arch and other distros with systemd. Part 6 is only done on SteamOS.
 #   curl -fsSL https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/install.sh | sudo bash
-#   ... | sudo bash -s check     show what is installed and working (no changes)
+#   ... | sudo bash -s check     is everything set up? (no changes; check all = every detail)
 #   ... | sudo bash -s remove    remove everything this script installed
 #
 # Installs (all under /etc, which system updates keep):
@@ -31,6 +31,12 @@
 #      /etc/systemd/user/bc250-tv-wake.service
 #   7. Decky plugin "BC-250" (only if Decky Loader is installed): the Pico's settings in Game Mode's "..." menu:
 #      ~/homebrew/plugins/bc250
+#   8. Phone page while the console is on (firmware v12.6): SteamOS serves it and talks to the Pico over USB, the Pico's
+#      Wi-Fi stays off. Also the link between the Pico and the Decky panel / the bc250 command:
+#      /etc/bc250/bc250-page.py + /etc/systemd/system/bc250-page.service
+#      "Use this console's Wi-Fi" for the Pico (reads the password of the Wi-Fi in use; root, started on demand):
+#      /etc/bc250/bc250-wifi-read.py + /etc/systemd/system/bc250-wifi.socket, bc250-wifi@.service
+#      A Pico without a saved network gets the console's Wi-Fi from this service, whenever it is plugged in.
 set -e
 ACTION="${1:-install}"
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
@@ -49,10 +55,15 @@ D=/etc/bc250
 LOGIND_CONF=/etc/systemd/logind.conf.d/zz-bc250.conf
 PK_UNIT=/etc/systemd/system/bc250-powerkey.service
 SLEEP_TARGETS="sleep.target suspend.target hibernate.target hybrid-sleep.target"
-OLD_SUSPEND_DROPIN=/etc/systemd/system/systemd-suspend.service.d/poweroff.conf   # early v11 draft, removed
 UDEV_RULE=/etc/udev/rules.d/70-bc250.rules
 UNIT=/etc/systemd/system/bc250-busy.service
 MON_UNIT=/etc/systemd/system/bc250-monitor.service
+PAGE_UNIT=/etc/systemd/system/bc250-page.service
+WIFI_SOCKET_UNIT=/etc/systemd/system/bc250-wifi.socket
+WIFI_READ_UNIT=/etc/systemd/system/bc250-wifi@.service
+PAGE_SOCK=/run/bc250-page/sock
+FIREWALL_NOTE="$D/firewall"   # what we opened, so that remove closes only that
+REPO_RAW=https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master
 SETTLE=systemd-udev-settle.service
 GOV_DROPIN_DIR=/etc/systemd/system/cyan-skillfish-governor-smu.service.d
 GOV_DROPIN="$GOV_DROPIN_DIR/bc250-boot.conf"
@@ -60,20 +71,23 @@ SPLASH_UNIT=/etc/systemd/system/bc250-splash-hold.service
 GAMESCOPE_DROPIN=/etc/systemd/user/gamescope-session.service.d/bc250-timeout.conf
 TV_UNIT=/etc/systemd/user/bc250-tv-wake.service
 OLD_TV_UNIT=tv-wake.service   # the same service made by hand in the home folder, replaced
-OLD_THERMAL_UNIT=bc250-thermal-log.service   # older per-user thermal logger, replaced by the monitor
 BASHRC="$USER_HOME/.bashrc"
 CMD_LINK=/usr/local/bin/bc250   # not on SteamOS: /usr is read-only there
 DECKY_PLUGINS="$USER_HOME/homebrew/plugins"
 PLUGIN_FILES="plugin.json package.json main.py dist/index.js"
 PATH_LINE='[ -d /etc/bc250 ] && case ":$PATH:" in *:/etc/bc250:*) ;; *) PATH="$PATH:/etc/bc250" ;; esac   # bc250 power controller'
 
-ok()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
-bad()  { printf '  \033[31m✗\033[0m %s\n' "$*"; }
-info() { printf '  - %s\n' "$*"; }
+DETAILS=""; [ "${2:-}" = all ] && DETAILS=1   # check all
+PROBLEMS=0
+ok()   { [ -z "$DETAILS" ] || printf '  \033[32m✓\033[0m %s\n' "$*"; }
+info() { [ -z "$DETAILS" ] || printf '  - %s\n' "$*"; }
+bad()  { printf '  \033[31m✗\033[0m %s\n' "$*"; PROBLEMS=$((PROBLEMS + 1)); }
+todo() { printf '  \033[33m→\033[0m %s\n' "$*"; }
 
 # ------------------------------------------------------------------ check
 do_check() {
-    echo "BC-250 power controller - console side ($OS_NAME):"
+    local pico="" _
+    [ -z "$DETAILS" ] || echo "BC-250 power controller - console side ($OS_NAME):"
     if [ "$(systemctl is-enabled sleep.target 2>/dev/null || true)" = masked ]; then ok "sleep masked"
     else bad "sleep not masked (the power key could put the board to sleep, and sleep froze it)"; fi
     if grep -q 'HandlePowerKey=poweroff' "$LOGIND_CONF" 2>/dev/null; then ok "logind: power key = power off"
@@ -81,13 +95,6 @@ do_check() {
     if systemctl is-active --quiet bc250-powerkey; then ok "Pico power key listener running (case button = shutdown)"
     else bad "Pico power key listener not running (journalctl -u bc250-powerkey -n 20)"; fi
     if [ -f "$UDEV_RULE" ]; then ok "log port rule installed"; else bad "log port rule missing"; fi
-    if [ -e /dev/bc250 ]; then
-        ok "Pico log port is at /dev/bc250"
-    elif ls /dev/serial/by-id/usb-Raspberry_Pi_BC-250_Power_Controller* >/dev/null 2>&1; then
-        bad "Pico log port is there but not at /dev/bc250 (re-run the installer)"
-    else
-        info "Pico log port not there right now (normal while a controller is connected, with firmware before v12.1)"
-    fi
     if [ -x "$D/bc250" ]; then ok "bc250 command installed"; else bad "bc250 command missing"; fi
     if [ "$CMD_LINK" -ef "$D/bc250" ]; then
         ok "bc250 on PATH ($CMD_LINK)"
@@ -100,6 +107,20 @@ do_check() {
         ok "SSH keep-awake running"
     else
         bad "SSH keep-awake not running (systemctl status bc250-busy)"
+    fi
+    if ! systemctl is-active --quiet bc250-page; then
+        bad "phone page service not running (journalctl -u bc250-page -n 20)"
+    else
+        for _ in {1..10}; do   # it needs a few seconds after a start
+            pico="$(curl -s -m 8 --unix-socket "$PAGE_SOCK" http://bc250/api/status 2>/dev/null || true)"
+            case "$pico" in *'"hosts"'*|*isn*|*newer*) break ;; esac
+            sleep 1
+        done
+        case "$pico" in
+            *'"hosts"'*) ok "the Pico answers, phone page at http://bc250.local" ;;
+            "")          bad "phone page service doesn't answer (journalctl -u bc250-page -n 20)" ;;
+            *)           todo "$pico"; todo "After that you don't need to run this again, the rest happens by itself." ;;
+        esac
     fi
     if systemctl is-active --quiet bc250-monitor; then
         ok "monitor running, logs in $USER_HOME/bc250-logs (bc250 report / bc250 stutters)"
@@ -137,21 +158,26 @@ do_check() {
         bad "Decky plugin missing (re-run the installer)"
     fi
     info "kernel $(uname -r)"
+    if [ "$PROBLEMS" -gt 0 ]; then echo "$PROBLEMS problem(s), see above. First try: run the installer again."
+    elif [[ "$pico" == *'"hosts"'* ]]; then echo "Everything works. On your phone (same Wi-Fi) open http://bc250.local"
+    else echo "The console is ready."; fi
 }
 
 # ------------------------------------------------------------------ remove
 do_remove() {
-    systemctl disable --now bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1 || true
+    systemctl disable --now bc250-busy bc250-powerkey bc250-monitor bc250-page bc250-wifi.socket >/dev/null 2>&1 || true
     if is_steamos; then systemctl unmask "$SETTLE" >/dev/null 2>&1 || true; fi
     systemctl disable bc250-splash-hold >/dev/null 2>&1 || true
     systemctl --global disable bc250-tv-wake.service >/dev/null 2>&1 || true
     rm -f "$TV_UNIT"
     rm -f "$SPLASH_UNIT" "$GAMESCOPE_DROPIN"; rmdir "$(dirname "$GAMESCOPE_DROPIN")" 2>/dev/null || true
     rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
-    rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" "$OLD_SUSPEND_DROPIN" /etc/bc250-busy.sh \
+    firewall_close
+    rm -f "$PAGE_UNIT" "$WIFI_SOCKET_UNIT" "$WIFI_READ_UNIT" "$D/bc250-page.py" "$D/bc250-wifi-read.py"
+    rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" \
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
     if [ "$(readlink "$CMD_LINK" 2>/dev/null || true)" = "$D/bc250" ]; then rm -f "$CMD_LINK"; fi
-    rmdir "$D" /etc/systemd/system/systemd-suspend.service.d 2>/dev/null || true
+    rmdir "$D" 2>/dev/null || true
     [ -f "$BASHRC" ] && sed -i '/# bc250 power controller$/d' "$BASHRC"
     if [ -d "$DECKY_PLUGINS/bc250" ]; then
         rm -rf "$DECKY_PLUGINS/bc250"
@@ -177,7 +203,7 @@ install_plugin() {
         for f in $PLUGIN_FILES; do
             mkdir -p "$(dirname "$src/$f")"
             curl -fsSL "https://raw.githubusercontent.com/Dkhanas/bc250-power-controller/master/steamos/decky/$f" -o "$src/$f" || {
-                info "Decky plugin not updated (download failed)"
+                todo "Decky plugin not updated (no internet?). Run this again later."
                 rm -rf "$tmp"
                 return 0
             }
@@ -190,6 +216,102 @@ install_plugin() {
     done
     [ -z "$tmp" ] || rm -rf "$tmp"
     if [ "$changed" = 1 ]; then systemctl try-restart plugin_loader >/dev/null 2>&1 || true; fi
+}
+
+# ------------------------------------------------------------------ phone page (part 8)
+# A script of ours next to this one, else from GitHub -> $D. Keeps the old one if the download fails.
+install_script() {
+    if [ -f "$0" ] && [ -f "$(dirname "$0")/$1" ]; then
+        [ "$(dirname "$0")/$1" -ef "$D/$1" ] || install -m 755 "$(dirname "$0")/$1" "$D/$1"
+    elif curl -fsSL "$REPO_RAW/steamos/$1" -o "$D/$1.new"; then
+        chmod 755 "$D/$1.new"
+        mv "$D/$1.new" "$D/$1"
+    else
+        rm -f "$D/$1.new"
+        [ -f "$D/$1" ]
+    fi
+}
+# Distros with a running firewall: let the home network reach the page
+firewall_open() {
+    local s
+    if systemctl is-active --quiet firewalld 2>/dev/null; then
+        for s in http mdns; do
+            firewall-cmd -q --permanent --query-service="$s" && continue
+            firewall-cmd -q --permanent --add-service="$s" && echo "firewalld $s" >> "$FIREWALL_NOTE"
+        done
+        firewall-cmd -q --reload || true
+    elif command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q '^Status: active'; then
+        for s in 80/tcp 5353/udp; do
+            ufw status | grep -q "^$s .*ALLOW" && continue
+            ufw allow "$s" >/dev/null && echo "ufw $s" >> "$FIREWALL_NOTE"
+        done
+    fi
+    return 0
+}
+firewall_close() {
+    local kind what
+    [ -f "$FIREWALL_NOTE" ] || return 0
+    while read -r kind what; do
+        case "$kind" in
+            firewalld) firewall-cmd -q --permanent --remove-service="$what" 2>/dev/null || true ;;
+            ufw)       ufw delete allow "$what" >/dev/null 2>&1 || true ;;
+        esac
+    done < "$FIREWALL_NOTE"
+    if systemctl is-active --quiet firewalld 2>/dev/null; then firewall-cmd -q --reload || true; fi
+    rm -f "$FIREWALL_NOTE"
+}
+install_page() {
+    if ! install_script bc250-page.py || ! install_script bc250-wifi-read.py; then
+        bad "phone page not installed (download failed)"
+        return 0
+    fi
+    # After= : at shutdown units stop in the opposite order, so the network is still there while the page moves to the Pico
+    cat > "$PAGE_UNIT" <<EOF
+[Unit]
+Description=BC-250 phone page while the console is on (passes it on to the Pico over USB)
+After=network.target NetworkManager.service wpa_supplicant.service iwd.service dbus.service
+
+[Service]
+User=$USER_NAME
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+RuntimeDirectory=bc250-page
+ExecStart=/usr/bin/python3 /etc/bc250/bc250-page.py
+TimeoutStopSec=20
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+EOF
+    cat > "$WIFI_SOCKET_UNIT" <<EOF
+[Unit]
+Description=BC-250: the console's own Wi-Fi, for the Pico (only for $USER_NAME)
+
+[Socket]
+ListenStream=/run/bc250-wifi.sock
+SocketUser=$USER_NAME
+SocketMode=0600
+Accept=yes
+
+[Install]
+WantedBy=sockets.target
+EOF
+    cat > "$WIFI_READ_UNIT" <<'EOF'
+[Unit]
+Description=BC-250: read the console's own Wi-Fi for the Pico
+CollectMode=inactive-or-failed
+
+[Service]
+ExecStart=/usr/bin/python3 /etc/bc250/bc250-wifi-read.py
+StandardInput=socket
+StandardOutput=socket
+StandardError=journal
+EOF
+    firewall_open
 }
 
 # ------------------------------------------------------------------ SteamOS startup (part 6)
@@ -259,11 +381,9 @@ EOF
 # ------------------------------------------------------------------ install
 do_install() {
     mkdir -p "$D" "$(dirname "$LOGIND_CONF")" "$(dirname "$UDEV_RULE")" "$(dirname "$UNIT")"
-    rm -f "$OLD_SUSPEND_DROPIN"; rmdir /etc/systemd/system/systemd-suspend.service.d 2>/dev/null || true
 
     # 1. case button / auto-off = full shutdown
     systemctl mask $SLEEP_TARGETS >/dev/null 2>&1 || true
-    rm -f /etc/systemd/logind.conf.d/99-bc250-power.conf /etc/systemd/logind.conf.d/bc250-powerkey.conf   # older names
     printf '[Login]\nHandlePowerKey=poweroff\nPowerKeyIgnoreInhibited=yes\n' > "$LOGIND_CONF"   # zz-: wins over suspendbutton.conf
     cat > "$D/powerkey.py" <<'PYEOF'
 #!/usr/bin/env python3
@@ -316,7 +436,6 @@ EOF
 #!/bin/bash
 # bc250 - talk to the BC-250 power controller (Pico) over its USB log port. Installed by steamos/install.sh.
 P=/dev/bc250
-[ -e "$P" ] || P=$(ls /dev/serial/by-id/usb-Raspberry_Pi_BC-250_Power_Controller* 2>/dev/null | head -n1)
 usage() {
     cat <<'USAGE'
 bc250 log              show the Pico's log, then new lines live (Ctrl+C to stop)
@@ -326,35 +445,24 @@ bc250 autooff MIN|off  turn off after MIN minutes without use (firmware v11+)
 bc250 awake 2h|30m|on  don't turn off for that long, e.g. for a long job (on = until it's shut down)
 bc250 awake off        back to normal
 bc250 awake            show it, and whether SSH is in use
-bc250 wifi MODE        whileoff | always | request | off   (when Wi-Fi runs)
+bc250 wifi auto|off    the Pico's Wi-Fi (auto = on while the console is off)
 bc250 wifi on          Wi-Fi on now for 30 min
 bc250 net              network status
 bc250 bt-restart       restart Bluetooth (controllers drop for a few seconds)
 bc250 clear            clear the log
 bc250 send TEXT        send any log-port command
-bc250 check            check the console side (sudo)
+bc250 check            is everything set up? (sudo; bc250 check all = every detail)
 
 bc250 temps            temperatures, fans, GPU clock, free memory now
 bc250 report [D] [load]  temperature / fan summary, last D days (load = only while gaming)
 bc250 stutters [D]     memory stalls, swap and GPU clock dips, last D days (2 = today + yesterday)
 USAGE
 }
-need_port() {
-    [ -n "$P" ] && [ -e "$P" ] && return
-    echo "The Pico's log port isn't there. With firmware before v12.1 it only exists"
-    echo "while no controller is connected. If one just connected or dropped, try again in a few seconds."
-    exit 1
-}
+S=/run/bc250-page/sock   # the bc250-page service talks to the Pico, we ask it
+ask() { curl -sS --unix-socket "$S" "$@" 2>/dev/null || { echo "The bc250-page service isn't running. Run install.sh again."; exit 1; }; }
 send() {   # send a command, then show what the Pico answered
-    need_port
-    # One open for everything: each open makes the Pico send its whole log and the help lines, so read those away first
-    exec 3<>"$P" || exit 1
-    stty raw -echo <&3 2>/dev/null || true
-    timeout 0.8 cat <&3 >/dev/null 2>&1
-    printf '\n%s\n' "$*" >&3   # empty line first: ends a half line the terminal may have echoed back
     local out
-    out=$(timeout 0.8 cat <&3 2>/dev/null | tr -d '\r')
-    exec 3>&-
+    out=$(ask -m 10 --data-binary "$*" http://bc250/local/send) || { echo "$out"; exit 1; }
     if [ -n "$out" ]; then echo "$out" | tail -n "${LINES_OUT:-5}"; else echo "Sent (no answer in the log)."; fi
 }
 AWAKE=/run/bc250/awake   # read by bc250-busy.sh
@@ -375,7 +483,7 @@ awake() {
     esac
     case "${1:-}" in   # count as use right now too, the helper looks only once a minute
         ""|off) ;;
-        *) [ -n "$P" ] && [ -e "$P" ] && printf '\nbusy\n' | timeout 5 tee "$P" >/dev/null 2>&1 ;;
+        *) [ -e "$P" ] && printf '\nbusy\n' | timeout 5 tee "$P" >/dev/null 2>&1 ;;
     esac
     end=$(cat "$AWAKE" 2>/dev/null)
     if [ "$end" = on ]; then echo "Awake: on until the console is shut down (bc250 awake off ends it)"
@@ -385,7 +493,7 @@ awake() {
 }
 case "${1:-}" in
     awake)      awake "${2:-}" ;;
-    log)        need_port; stty -F "$P" raw -echo 2>/dev/null || true; exec cat "$P" ;;
+    log)        ask -N http://bc250/local/log ;;
     status|s)   LINES_OUT=1 send s ;;
     pair|p)     send p ;;
     bt-restart) send r ;;
@@ -394,7 +502,7 @@ case "${1:-}" in
     autooff)    [ -n "${2:-}" ] || { usage; exit 1; }; send autooff "$2" ;;
     wifi)       [ -n "${2:-}" ] || { usage; exit 1; }; send wifi "$2" ;;
     send)       shift; [ -n "$*" ] || { usage; exit 1; }; send "$*" ;;
-    check)      exec sudo bash /etc/bc250/install.sh check ;;
+    check)      exec sudo bash /etc/bc250/install.sh check "${2:-}" ;;
     temps|now)  exec python3 /etc/bc250/bc250-monitor.py now ;;
     report)     shift; exec python3 /etc/bc250/bc250-monitor.py report "$@" ;;
     stutters)   shift; exec python3 /etc/bc250/bc250-monitor.py stutters "$@" ;;
@@ -428,7 +536,6 @@ EOF
 #     A connection that is only open doesn't count, so a forgotten terminal can't keep the console on.
 #   - `bc250 awake 2h` is running (for a long job you leave alone)
 #   - bc250-steamos-setup.sh is running (must not be cut off)
-# USB log port (before firmware v12.1 only while no controller is connected), else the Pico's web page (only if its Wi-Fi is on).
 SSH_IDLE_MIN=15
 AWAKE=/run/bc250/awake   # written by `bc250 awake`: uptime in seconds when it ends, or "on". Gone after a restart.
 
@@ -453,15 +560,7 @@ in_use() {
     idle=$(ssh_idle_min)
     [ -n "$idle" ] && [ "$idle" -lt "$SSH_IDLE_MIN" ]
 }
-tell_pico() {
-    local port=/dev/bc250
-    [ -e "$port" ] || port=$(ls /dev/serial/by-id/usb-Raspberry_Pi_BC-250_Power_Controller* 2>/dev/null | head -n1)
-    if [ -n "$port" ] && [ -e "$port" ]; then
-        printf '\nbusy\n' | timeout 5 tee "$port" >/dev/null 2>&1
-    else
-        curl -s -m 5 http://bc250.local/api/busy >/dev/null 2>&1
-    fi
-}
+tell_pico() { [ -e /dev/bc250 ] && printf '\nbusy\n' | timeout 5 tee /dev/bc250 >/dev/null 2>&1; }
 
 if [ "${1:-}" = status ]; then   # for `bc250 awake`
     idle=$(ssh_idle_min)
@@ -527,7 +626,6 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 EOF
-    rm -f /etc/bc250-busy.sh   # old location (early v11 helper)
 
     # 5. monitor (runs as the user, logs into ~/bc250-logs; same thermal CSV format as the old logger)
     cat > "$D/bc250-monitor.py" <<'MONEOF'
@@ -967,30 +1065,19 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 EOF
-    # the old per-user thermal logger writes the same files: stop it so they aren't written twice
-    if [ -e "$USER_HOME/.config/systemd/user/$OLD_THERMAL_UNIT" ]; then
-        runuser -u "$USER_NAME" -- env XDG_RUNTIME_DIR="/run/user/$(id -u "$USER_NAME")" \
-            systemctl --user disable --now "$OLD_THERMAL_UNIT" >/dev/null 2>&1 || true
-        rm -f "$USER_HOME/.config/systemd/user/$OLD_THERMAL_UNIT" \
-              "$USER_HOME/.config/systemd/user/default.target.wants/$OLD_THERMAL_UNIT"
-        pkill -u "$USER_NAME" -f 'bc250-thermal.py log' 2>/dev/null || true
-        rm -rf "$USER_HOME/.local/share/bc250-thermal"
-        info "old thermal logger ($OLD_THERMAL_UNIT) replaced by the monitor"
-    fi
-
     if is_steamos; then steamos_startup; fi   # 6.
+    install_page   # 8.
 
     systemctl daemon-reload
-    systemctl enable bc250-busy bc250-powerkey bc250-monitor >/dev/null 2>&1
+    systemctl enable bc250-busy bc250-powerkey bc250-monitor bc250-page bc250-wifi.socket >/dev/null 2>&1 || true
     systemctl restart bc250-busy bc250-powerkey bc250-monitor
     systemctl kill -s HUP systemd-logind 2>/dev/null || true   # re-read logind.conf.d
     udevadm control --reload 2>/dev/null || true
     udevadm trigger --subsystem-match=tty 2>/dev/null || true
+    systemctl restart bc250-wifi.socket bc250-page || true   # after the udev rule: /dev/bc250 must belong to the user
     install_plugin   # 7.
     sleep 1
-    echo "Installed."
     do_check
-    echo "Open a new terminal for the bc250 command (bc250 with no arguments lists what it does)."
 }
 
 case "$ACTION" in

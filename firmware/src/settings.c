@@ -56,6 +56,8 @@ void settings_load(void) {
     // v11: default "only while the console is off" (was "only when turned on"); a mode saved earlier is kept
     if (settings.magic != SETTINGS_MAGIC) settings.wifi_mode = WIFI_MODE_WHILE_OFF;   // nothing saved yet
     if (settings.wifi_mode > WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_WHILE_OFF;
+    // v12.6: only "automatic" and "never" are left. "Always" was for Home Assistant, "when turned on" isn't needed any more.
+    if (!FEATURE_HOME_ASSISTANT && settings.wifi_mode != WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_WHILE_OFF;
     if (settings.auto_off_min > AUTO_OFF_MAX_MIN) settings.auto_off_min = 0;
     // v12: one firmware with Home Assistant built in, off by default. Coming from v8-v11 (no v12 part yet), a saved
     // broker means Home Assistant was in use (bc250_power_ha.uf2): keep it on.
@@ -63,18 +65,17 @@ void settings_load(void) {
     if (settings.ha_on > 1) settings.ha_on = 0;
     if (settings.sound > SOUND_MEDIUM) settings.sound = SOUND_LOUD;
     if (settings.buzzer_mode > BUZZER_MODE_ON) settings.buzzer_mode = BUZZER_MODE_AUTO;
-    if (settings.port_idle_only > 1) settings.port_idle_only = 0;
     settings.magic = SETTINGS_MAGIC;
     settings.magic2 = SETTINGS2_MAGIC;
     if (!settings.mqtt_port) settings.mqtt_port = 1883;
     printf("bc250: settings: wifi %s (%s), home assistant %s, web pin %s, auto-off %s%u min, sounds %s%s\n",
            settings.ssid[0] ? "set" : "not set", net_mode_name(settings.wifi_mode),
-           !settings.ha_on ? "off" : settings.mqtt_host[0] ? "on" : "on (no broker set)", settings.pin[0] ? "set" : "off",
+           !FEATURE_HOME_ASSISTANT ? "hidden" : !settings.ha_on ? "off" : settings.mqtt_host[0] ? "on" : "on (no broker set)", settings.pin[0] ? "set" : "off",
            settings.auto_off_min ? "after " : "never - ", settings.auto_off_min, settings_sound_name(settings.sound),
            settings.buzzer_mode == BUZZER_MODE_ON ? " (buzzer: always used)" : "");
 }
 
-bool settings_ha_active(void) { return settings.ha_on && settings.mqtt_host[0]; }
+bool settings_ha_active(void) { return FEATURE_HOME_ASSISTANT && settings.ha_on && settings.mqtt_host[0]; }
 
 const char* settings_sound_name(int sound) {
     return sound == SOUND_OFF ? "off" : sound == SOUND_QUIET ? "quiet" : sound == SOUND_MEDIUM ? "medium" : "loud";
@@ -115,13 +116,15 @@ bool settings_command(const char* line) {
         const char* a = line + 4;
         while (*a == ' ') a++;
         if (!*a) {
-            printf("bc250: usage: wifi NETWORK|PASSWORD | wifi on | wifi always | wifi whileoff | wifi request | wifi off | wifi setup\n");
+            printf("bc250: usage: wifi NETWORK|PASSWORD | wifi on | wifi auto | wifi off | wifi setup\n");
         } else if (strcmp(a, "on") == 0) {
             net_wifi_request();
-        } else if (strcmp(a, "always") == 0 || strcmp(a, "whileoff") == 0 || strcmp(a, "request") == 0 ||
-                   strcmp(a, "off") == 0) {
-            settings.wifi_mode = a[0] == 'a' ? WIFI_MODE_ALWAYS : a[0] == 'w' ? WIFI_MODE_WHILE_OFF
-                                 : a[0] == 'r' ? WIFI_MODE_ON_REQUEST : WIFI_MODE_NEVER;
+        } else if (!FEATURE_HOME_ASSISTANT && (strcmp(a, "always") == 0 || strcmp(a, "request") == 0)) {
+            printf("bc250: wifi: that mode is gone since v12.6 - use wifi auto or wifi off\n");
+        } else if (strcmp(a, "auto") == 0 || strcmp(a, "always") == 0 || strcmp(a, "whileoff") == 0 ||
+                   strcmp(a, "request") == 0 || strcmp(a, "off") == 0) {
+            settings.wifi_mode = strcmp(a, "always") == 0 ? WIFI_MODE_ALWAYS : a[0] == 'r' ? WIFI_MODE_ON_REQUEST
+                                 : a[0] == 'o' ? WIFI_MODE_NEVER : WIFI_MODE_WHILE_OFF;
             settings_save();
             printf("bc250: wifi: mode '%s'\n", net_mode_name(settings.wifi_mode));
         } else if (strcmp(a, "setup") == 0) {
@@ -137,6 +140,10 @@ bool settings_command(const char* line) {
             net_wifi_request();          // connect now, whatever the mode
             printf("bc250: wifi: saved network '%s'%s - connecting\n", settings.ssid, settings.pass[0] ? " (with password)" : " (open)");
         }
+        return true;
+    }
+    if (starts(line, "mqtt") && !FEATURE_HOME_ASSISTANT) {
+        printf("bc250: home assistant is hidden in this firmware\n");
         return true;
     }
     if (starts(line, "mqtt")) {
@@ -247,19 +254,6 @@ bool settings_command(const char* line) {
         if (!buzzer_usable()) buzzer_print_status();
         else if (settings.sound == SOUND_OFF) printf("bc250: sounds are off - sound loud / sound medium / sound quiet\n");
         buzzer_play(SND_TEST);
-        return true;
-    }
-    if (starts(line, "logport")) {   // v12.1
-        const char* a = line + 7;
-        while (*a == ' ') a++;
-        if (strcmp(a, "always") == 0 || strcmp(a, "idle") == 0) {
-            settings.port_idle_only = a[0] == 'i';
-            settings_save();   // usb_task() re-plugs if the current identity has to change
-            printf("bc250: log port: %s\n", settings.port_idle_only ? "only while no controller is connected" : "always there");
-        } else {
-            printf("bc250: usage: logport always | logport idle (only while no controller is connected)   - now: %s\n",
-                   settings.port_idle_only ? "idle" : "always");
-        }
         return true;
     }
     if (strcmp(line, "net") == 0) {

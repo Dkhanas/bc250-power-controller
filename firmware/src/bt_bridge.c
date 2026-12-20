@@ -37,8 +37,6 @@ typedef struct {
     bool fetch_sent;
     uint32_t fetch_sent_at;
     uint8_t ds5_seq;
-    uint32_t combo_since;   // v12: Wi-Fi combo held since (0 = not held)
-    bool combo_done;        // fired for this hold (fires once until released)
 } bt_slot_t;
 
 static bt_slot_t bs[MAX_PADS];
@@ -454,16 +452,6 @@ static void p_on_controller_data(uni_hid_device_t* d, uni_controller_t* ctl) {
         bt_ev_input++;
     }
     bs[i].prev_buttons = now_buttons;
-    // v12: Wi-Fi combo: PS/Xbox/Home + Options/Menu/+, or (controllers without a usable Home button, e.g. Switch
-    // Pro, some generic pads) Share/View/- + Options/Menu/+. Only the start of the hold is noted here: some
-    // controllers (Xbox) send reports only when something changes, so the hold time is checked in bt_wifi_combo_task().
-    const uint8_t combo1 = MISC_BUTTON_SYSTEM | MISC_BUTTON_START, combo2 = MISC_BUTTON_SELECT | MISC_BUTTON_START;
-    if ((gp->misc_buttons & combo1) == combo1 || (gp->misc_buttons & combo2) == combo2) {
-        if (!bs[i].combo_since) bs[i].combo_since = to_ms_since_boot(get_absolute_time()) | 1u;
-    } else {
-        bs[i].combo_since = 0;
-        bs[i].combo_done = false;
-    }
     // v11: a stick or trigger moved clearly (not just noise / drift) also counts as "used"
     const int32_t ax[6] = {gp->axis_x, gp->axis_y, gp->axis_rx, gp->axis_ry, gp->brake, gp->throttle};
     for (int k = 0; k < 6; k++) {
@@ -683,18 +671,6 @@ static void kb_task(uint32_t t) {
     }
 }
 
-// ---- v12: controller combo for "Wi-Fi on"
-int bt_wifi_combo_task(uint32_t now) {
-    for (int i = 0; i < MAX_PADS; i++) {
-        if (!pads[i].used || !bs[i].combo_since || bs[i].combo_done) continue;
-        if (now - bs[i].combo_since < WIFI_COMBO_MS) continue;
-        bs[i].combo_done = true;
-        logi("bc250: controller %d: Wi-Fi combo held %lu s\n", i + 1, (unsigned long)(WIFI_COMBO_MS / 1000));
-        return i;
-    }
-    return -1;
-}
-
 // ---- controller list + pairing status for the web page (v8)
 void bt_pairing_info(bt_pair_info_t* pi) {
     pi->active = bt_pairing_active();
@@ -909,11 +885,13 @@ static void lel_task(uint32_t t) {
                 l->bat = p > 100 ? 100 : p;
             }
         // the controller asked for a shorter timeout after connecting: ask for ours (at most twice per link)
-        if (l->timeout < BT_LE_LINK_TIMEOUT_MS / 10 && l->asked < 2 && t - l->changed_at >= 3000 && l->interval &&
+        bool slow = l->interval > BT_LE_INTERVAL_MAX;   // v12.6: or left the link slow
+        if ((slow || l->timeout < BT_LE_LINK_TIMEOUT_MS / 10) && l->asked < 2 && t - l->changed_at >= 3000 && l->interval &&
             (1u + l->latency) * l->interval * 5u / 2u < BT_LE_LINK_TIMEOUT_MS) {
             l->asked++;
             l->changed_at = t;
-            gap_update_connection_parameters(l->h, l->interval, l->interval, l->latency, BT_LE_LINK_TIMEOUT_MS / 10);
+            gap_update_connection_parameters(l->h, slow ? BT_LE_INTERVAL_MIN : l->interval,
+                                             slow ? BT_LE_INTERVAL_MAX : l->interval, l->latency, BT_LE_LINK_TIMEOUT_MS / 10);
             continue;   // signal next time
         }
         gap_read_rssi(l->h);
@@ -1065,17 +1043,22 @@ void bt_radio_task(uint32_t t) {
     }
     if (!ready_since) ready_since = t | 1u;
     if (t - ready_since < 1000) return;   // let Bluepad32 finish starting its own search first
-    int want = bt_pairing_active() ? 1 : 0;
+    bool playing = false;
+    for (int i = 0; i < MAX_PADS; i++) playing |= pads[i].used;
+    int want = bt_pairing_active() ? 1 : playing ? 2 : 0;   // v12.6: 2 = as 0, but with even less searching
     if (want == applied) return;
+    int before = applied;
     applied = want;
-    if (want) {
+    if (want == 1) {
         gap_set_scan_parameters(0, 48, 48);   // Bluepad32's own values (30 ms every 30 ms)
         uni_bt_bredr_scan_start();
         logi("bc250: radio: searching for new controllers (pairing window)\n");
     } else {
-        uni_bt_bredr_scan_stop();
-        gap_set_scan_parameters(0, BT_LE_SCAN_IDLE_INTERVAL, BT_LE_SCAN_IDLE_WINDOW);
-        logi("bc250: radio: search for new controllers off - more air time for Wi-Fi (paired controllers still reconnect)\n");
+        if (before != 0 && before != 2) {
+            uni_bt_bredr_scan_stop();
+            logi("bc250: radio: search for new controllers off (paired controllers still reconnect)\n");
+        }
+        gap_set_scan_parameters(0, BT_LE_SCAN_IDLE_INTERVAL, playing ? BT_LE_SCAN_PLAY_WINDOW : BT_LE_SCAN_IDLE_WINDOW);
     }
 }
 
@@ -1251,11 +1234,15 @@ void bt_health_status(uint32_t t, char* buf, int len) {
     for (int i = 0; i < MAX_PADS; i++) {   // v12.1.2
         int k = (int)strlen(buf);
         if (lel[i].h != HCI_CON_HANDLE_INVALID && lel[i].rssi && k < len - 1)
-            snprintf(buf + k, (size_t)(len - k), " signal=%ddBm(weakest %d)", lel[i].rssi, lel[i].rssi_min);
+            k += snprintf(buf + k, (size_t)(len - k), " signal=%ddBm(weakest %d) every=%u.%02ums", lel[i].rssi, lel[i].rssi_min,
+                          lel[i].interval * 5u / 4u, lel[i].interval * 125u % 100u);
     }
 }
 
 void bt_health_info(uint32_t t, bt_health_t* h) {
+    h->link_us = 0;
+    for (int i = 0; i < MAX_PADS; i++)   // the slowest one
+        if (lel[i].h != HCI_CON_HANDLE_INVALID && lel[i].interval * 1250u > h->link_us) h->link_us = lel[i].interval * 1250u;
     h->ready = bt_stack_ready();
     h->last_ok_s = h_last_ok ? (t - h_last_ok) / 1000 : 0;
     h->conn_try = h_conn_events;
@@ -1281,12 +1268,8 @@ void bt_disconnect_all(void) {
 }
 
 void bt_rumble(uint8_t slot, uint8_t strong, uint8_t weak) {
-    bt_rumble_ms(slot, strong, weak, (strong || weak) ? RUMBLE_DURATION_MS : 1);
-}
-
-void bt_rumble_ms(uint8_t slot, uint8_t strong, uint8_t weak, uint16_t ms) {   // v12: a short confirmation buzz
     if (slot >= MAX_PADS) return;
     uni_hid_device_t* d = bs[slot].dev;
     if (!d || !d->report_parser.play_dual_rumble) return;
-    d->report_parser.play_dual_rumble(d, 0, ms, weak, strong);
+    d->report_parser.play_dual_rumble(d, 0, (strong || weak) ? RUMBLE_DURATION_MS : 1, weak, strong);
 }

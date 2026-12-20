@@ -81,61 +81,243 @@ function IconBase(props) {
 }
 
 // THIS FILE IS AUTO GENERATED
-function FaPowerOff (props) {
+function FaWifi (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M634.91 154.88C457.74-8.99 182.19-8.93 5.09 154.88c-6.66 6.16-6.79 16.59-.35 22.98l34.24 33.97c6.14 6.1 16.02 6.23 22.4.38 145.92-133.68 371.3-133.71 517.25 0 6.38 5.85 16.26 5.71 22.4-.38l34.24-33.97c6.43-6.39 6.3-16.82-.36-22.98zM320 352c-35.35 0-64 28.65-64 64s28.65 64 64 64 64-28.65 64-64-28.65-64-64-64zm202.67-83.59c-115.26-101.93-290.21-101.82-405.34 0-6.9 6.1-7.12 16.69-.57 23.15l34.44 33.99c6 5.92 15.66 6.32 22.05.8 83.95-72.57 209.74-72.41 293.49 0 6.39 5.52 16.05 5.13 22.05-.8l34.44-33.99c6.56-6.46 6.33-17.06-.56-23.15z"},"child":[]}]})(props);
+}function FaVolumeUp (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 576 512"},"child":[{"tag":"path","attr":{"d":"M215.03 71.05L126.06 160H24c-13.26 0-24 10.74-24 24v144c0 13.25 10.74 24 24 24h102.06l88.97 88.95c15.03 15.03 40.97 4.47 40.97-16.97V88.02c0-21.46-25.96-31.98-40.97-16.97zm233.32-51.08c-11.17-7.33-26.18-4.24-33.51 6.95-7.34 11.17-4.22 26.18 6.95 33.51 66.27 43.49 105.82 116.6 105.82 195.58 0 78.98-39.55 152.09-105.82 195.58-11.17 7.32-14.29 22.34-6.95 33.5 7.04 10.71 21.93 14.56 33.51 6.95C528.27 439.58 576 351.33 576 256S528.27 72.43 448.35 19.97zM480 256c0-63.53-32.06-121.94-85.77-156.24-11.19-7.14-26.03-3.82-33.12 7.46s-3.78 26.21 7.41 33.36C408.27 165.97 432 209.11 432 256s-23.73 90.03-63.48 115.42c-11.19 7.14-14.5 22.07-7.41 33.36 6.51 10.36 21.12 15.14 33.12 7.46C447.94 377.94 480 319.54 480 256zm-141.77-76.87c-11.58-6.33-26.19-2.16-32.61 9.45-6.39 11.61-2.16 26.2 9.45 32.61C327.98 228.28 336 241.63 336 256c0 14.38-8.02 27.72-20.92 34.81-11.61 6.41-15.84 21-9.45 32.61 6.43 11.66 21.05 15.8 32.61 9.45 28.23-15.55 45.77-45 45.77-76.88s-17.54-61.32-45.78-76.86z"},"child":[]}]})(props);
+}function FaThermometerHalf (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 256 512"},"child":[{"tag":"path","attr":{"d":"M192 384c0 35.346-28.654 64-64 64s-64-28.654-64-64c0-23.685 12.876-44.349 32-55.417V224c0-17.673 14.327-32 32-32s32 14.327 32 32v104.583c19.124 11.068 32 31.732 32 55.417zm32-84.653c19.912 22.563 32 52.194 32 84.653 0 70.696-57.303 128-128 128-.299 0-.609-.001-.909-.003C56.789 511.509-.357 453.636.002 383.333.166 351.135 12.225 321.755 32 299.347V96c0-53.019 42.981-96 96-96s96 42.981 96 96v203.347zM208 384c0-34.339-19.37-52.19-32-66.502V96c0-26.467-21.533-48-48-48S80 69.533 80 96v221.498c-12.732 14.428-31.825 32.1-31.999 66.08-.224 43.876 35.563 80.116 79.423 80.42L128 464c44.112 0 80-35.888 80-80z"},"child":[]}]})(props);
+}function FaPowerOff (props) {
   return GenIcon({"attr":{"viewBox":"0 0 512 512"},"child":[{"tag":"path","attr":{"d":"M400 54.1c63 45 104 118.6 104 201.9 0 136.8-110.8 247.7-247.5 248C120 504.3 8.2 393 8 256.4 7.9 173.1 48.9 99.3 111.8 54.2c11.7-8.3 28-4.8 35 7.7L162.6 90c5.9 10.5 3.1 23.8-6.6 31-41.5 30.8-68 79.6-68 134.9-.1 92.3 74.5 168.1 168 168.1 91.6 0 168.6-74.2 168-169.1-.3-51.8-24.7-101.8-68.1-134-9.7-7.2-12.4-20.5-6.5-30.9l15.8-28.1c7-12.4 23.2-16.1 34.8-7.8zM296 264V24c0-13.3-10.7-24-24-24h-32c-13.3 0-24 10.7-24 24v240c0 13.3 10.7 24 24 24h32c13.3 0 24-10.7 24-24z"},"child":[]}]})(props);
-}function FaPlug (props) {
-  return GenIcon({"attr":{"viewBox":"0 0 384 512"},"child":[{"tag":"path","attr":{"d":"M320,32a32,32,0,0,0-64,0v96h64Zm48,128H16A16,16,0,0,0,0,176v32a16,16,0,0,0,16,16H32v32A160.07,160.07,0,0,0,160,412.8V512h64V412.8A160.07,160.07,0,0,0,352,256V224h16a16,16,0,0,0,16-16V176A16,16,0,0,0,368,160ZM128,32a32,32,0,0,0-64,0v96h64Z"},"child":[]}]})(props);
-}function FaBatteryThreeQuarters (props) {
-  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48zm-144 96H96v128h320V192z"},"child":[]}]})(props);
-}function FaBatteryQuarter (props) {
-  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48zm-336 96H96v128h128V192z"},"child":[]}]})(props);
-}function FaBatteryHalf (props) {
-  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48zm-240 96H96v128h224V192z"},"child":[]}]})(props);
-}function FaBatteryFull (props) {
-  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48zm-48 96H96v128h416V192z"},"child":[]}]})(props);
-}function FaBatteryEmpty (props) {
-  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M544 160v64h32v64h-32v64H64V160h480m16-64H48c-26.51 0-48 21.49-48 48v224c0 26.51 21.49 48 48 48h512c26.51 0 48-21.49 48-48v-16h8c13.255 0 24-10.745 24-24V184c0-13.255-10.745-24-24-24h-8v-16c0-26.51-21.49-48-48-48z"},"child":[]}]})(props);
+}function FaMobileAlt (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 320 512"},"child":[{"tag":"path","attr":{"d":"M272 0H48C21.5 0 0 21.5 0 48v416c0 26.5 21.5 48 48 48h224c26.5 0 48-21.5 48-48V48c0-26.5-21.5-48-48-48zM160 480c-17.7 0-32-14.3-32-32s14.3-32 32-32 32 14.3 32 32-14.3 32-32 32zm112-108c0 6.6-5.4 12-12 12H60c-6.6 0-12-5.4-12-12V60c0-6.6 5.4-12 12-12h200c6.6 0 12 5.4 12 12v312z"},"child":[]}]})(props);
+}function FaMicrochip (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 512 512"},"child":[{"tag":"path","attr":{"d":"M416 48v416c0 26.51-21.49 48-48 48H144c-26.51 0-48-21.49-48-48V48c0-26.51 21.49-48 48-48h224c26.51 0 48 21.49 48 48zm96 58v12a6 6 0 0 1-6 6h-18v6a6 6 0 0 1-6 6h-42V88h42a6 6 0 0 1 6 6v6h18a6 6 0 0 1 6 6zm0 96v12a6 6 0 0 1-6 6h-18v6a6 6 0 0 1-6 6h-42v-48h42a6 6 0 0 1 6 6v6h18a6 6 0 0 1 6 6zm0 96v12a6 6 0 0 1-6 6h-18v6a6 6 0 0 1-6 6h-42v-48h42a6 6 0 0 1 6 6v6h18a6 6 0 0 1 6 6zm0 96v12a6 6 0 0 1-6 6h-18v6a6 6 0 0 1-6 6h-42v-48h42a6 6 0 0 1 6 6v6h18a6 6 0 0 1 6 6zM30 376h42v48H30a6 6 0 0 1-6-6v-6H6a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6h18v-6a6 6 0 0 1 6-6zm0-96h42v48H30a6 6 0 0 1-6-6v-6H6a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6h18v-6a6 6 0 0 1 6-6zm0-96h42v48H30a6 6 0 0 1-6-6v-6H6a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6h18v-6a6 6 0 0 1 6-6zm0-96h42v48H30a6 6 0 0 1-6-6v-6H6a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6h18v-6a6 6 0 0 1 6-6z"},"child":[]}]})(props);
+}function FaLock (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 448 512"},"child":[{"tag":"path","attr":{"d":"M400 224h-24v-72C376 68.2 307.8 0 224 0S72 68.2 72 152v72H48c-26.5 0-48 21.5-48 48v192c0 26.5 21.5 48 48 48h352c26.5 0 48-21.5 48-48V272c0-26.5-21.5-48-48-48zm-104 0H152v-72c0-39.7 32.3-72 72-72s72 32.3 72 72v72z"},"child":[]}]})(props);
+}function FaGamepad (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M480.07 96H160a160 160 0 1 0 114.24 272h91.52A160 160 0 1 0 480.07 96zM248 268a12 12 0 0 1-12 12h-52v52a12 12 0 0 1-12 12h-24a12 12 0 0 1-12-12v-52H84a12 12 0 0 1-12-12v-24a12 12 0 0 1 12-12h52v-52a12 12 0 0 1 12-12h24a12 12 0 0 1 12 12v52h52a12 12 0 0 1 12 12zm216 76a40 40 0 1 1 40-40 40 40 0 0 1-40 40zm64-96a40 40 0 1 1 40-40 40 40 0 0 1-40 40z"},"child":[]}]})(props);
+}function FaFan (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 512 512"},"child":[{"tag":"path","attr":{"d":"M352.57 128c-28.09 0-54.09 4.52-77.06 12.86l12.41-123.11C289 7.31 279.81-1.18 269.33.13 189.63 10.13 128 77.64 128 159.43c0 28.09 4.52 54.09 12.86 77.06L17.75 224.08C7.31 223-1.18 232.19.13 242.67c10 79.7 77.51 141.33 159.3 141.33 28.09 0 54.09-4.52 77.06-12.86l-12.41 123.11c-1.05 10.43 8.11 18.93 18.59 17.62 79.7-10 141.33-77.51 141.33-159.3 0-28.09-4.52-54.09-12.86-77.06l123.11 12.41c10.44 1.05 18.93-8.11 17.62-18.59-10-79.7-77.51-141.33-159.3-141.33zM256 288a32 32 0 1 1 32-32 32 32 0 0 1-32 32z"},"child":[]}]})(props);
+}function FaClock (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 512 512"},"child":[{"tag":"path","attr":{"d":"M256,8C119,8,8,119,8,256S119,504,256,504,504,393,504,256,393,8,256,8Zm92.49,313h0l-20,25a16,16,0,0,1-22.49,2.5h0l-67-49.72a40,40,0,0,1-15-31.23V112a16,16,0,0,1,16-16h32a16,16,0,0,1,16,16V256l58,42.5A16,16,0,0,1,348.49,321Z"},"child":[]}]})(props);
+}function FaBolt (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 320 512"},"child":[{"tag":"path","attr":{"d":"M296 160H180.6l42.6-129.8C227.2 15 215.7 0 200 0H56C44 0 33.8 8.9 32.2 20.8l-32 240C-1.7 275.2 9.5 288 24 288h118.7L96.6 482.5c-3.6 15.2 8 29.5 23.3 29.5 8.4 0 16.4-4.4 20.8-12l176-304c9.3-15.9-2.2-36-20.7-36z"},"child":[]}]})(props);
 }
 
 const getState = callable("get_state");
 const setSetting = callable("set_setting");
 const action = callable("action");
+const wifiTest = callable("wifi_test");
+const wifiJoin = callable("wifi_join");
+const wifiNetworks = callable("wifi_networks");
+const wifiResult = callable("wifi_result");
 const AUTO_OFF = [[0, "Never"], [15, "15 minutes"], [30, "30 minutes"], [60, "1 hour"], [120, "2 hours"], [180, "3 hours"]];
 const SOUND = [[0, "Loud"], [3, "Medium"], [1, "Quiet"], [2, "Off"]];
-const WIFI = [[1, "While the console is off"], [0, "Always"], [2, "Only when I turn it on"], [3, "Never"]];
 const options = (list) => list.map(([data, label]) => ({ data, label }));
 const LEVEL = { full: 100, medium: 70, low: 40, critical: 10 };
-// Faded = level from when it was last connected, red = 20 % or less
-function BatteryIcon({ c }) {
-    if (c.conn && c.usb)
-        return window.SP_REACT.createElement(FaPlug, null);
+const GREEN = "#59bf40", RED = "#f2665a", YELLOW = "#f5b942", MUTED = "rgba(255,255,255,.55)";
+// Round coloured icon in front of a line
+function Badge({ color, children }) {
+    return window.SP_REACT.createElement("div", { style: { width: 34, height: 34, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center",
+            fontSize: 17, color, background: `color-mix(in srgb, ${color} 18%, transparent)` } }, children);
+}
+// Battery as a bar. Faded = level from when it was last connected, red = 20 % or less
+function Battery({ c }) {
     const old = !c.conn || (!c.lvl && c.bat < 0);
-    const p = old ? LEVEL[c.last_lvl ?? ""] ?? c.last ?? -1 : LEVEL[c.lvl] ?? c.bat;
+    const p = c.conn && c.usb ? 100 : old ? LEVEL[c.last_lvl ?? ""] ?? c.last ?? -1 : LEVEL[c.lvl] ?? c.bat;
     if (p < 0)
         return null;
-    const Icon = p > 85 ? FaBatteryFull : p > 60 ? FaBatteryThreeQuarters : p > 35 ? FaBatteryHalf : p > 10 ? FaBatteryQuarter : FaBatteryEmpty;
-    return window.SP_REACT.createElement(Icon, { size: "1.4em", color: p <= 20 ? "#f28b82" : undefined, opacity: old ? 0.5 : 1 });
+    const color = p <= 20 ? RED : p <= 40 ? YELLOW : GREEN;
+    return window.SP_REACT.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8, opacity: old ? 0.45 : 1, marginTop: 5 } },
+        window.SP_REACT.createElement("div", { style: { flex: 1, height: 6, borderRadius: 3, background: "rgba(255,255,255,.15)", overflow: "hidden" } },
+            window.SP_REACT.createElement("div", { style: { width: p + "%", height: "100%", borderRadius: 3, background: color } })),
+        window.SP_REACT.createElement("span", { style: { minWidth: 38, textAlign: "right", whiteSpace: "nowrap" } }, c.conn && c.usb ? "cable" : c.chg ? window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
+            window.SP_REACT.createElement(FaBolt, { size: ".8em" }),
+            " ",
+            p,
+            " %") : p + " %"));
 }
 // Connected first, then by name
 const sorted = (list) => [...list].sort((a, b) => Number(b.conn) - Number(a.conn) || a.name.localeCompare(b.name) || (a.addr < b.addr ? -1 : 1));
-function battery(c) {
-    const last = c.last !== undefined && c.last >= 0 ? "last: " + (c.last_lvl || c.last + " %") : "";
-    if (!c.conn)
-        return "not connected" + (last && " · " + last);
-    const parts = [];
-    if (c.usb)
-        parts.push("cable");
-    else if (c.lvl)
-        parts.push("battery " + c.lvl);
-    else if (c.bat >= 0)
-        parts.push(c.bat + " %");
-    else if (last)
-        parts.push(last);
-    if (c.chg)
-        parts.push("charging");
-    if (c.sig)
-        parts.push("signal " + (c.sig >= -70 ? "good" : c.sig >= -80 ? "fair" : "weak") + " (" + c.sig + " dBm)");
-    return parts.join(" · ") || "connected";
+function Tile({ icon, value, unit, hot }) {
+    const color = hot && value !== null ? (value >= hot ? RED : value >= hot - 10 ? YELLOW : undefined) : undefined;
+    return window.SP_REACT.createElement("div", { style: { flex: 1, minWidth: 0, textAlign: "center", padding: "9px 2px 8px", borderRadius: 8, background: "rgba(255,255,255,.07)" } },
+        window.SP_REACT.createElement("div", { style: { fontSize: 14, color: MUTED, height: 18 } }, icon),
+        window.SP_REACT.createElement("div", { style: { fontSize: 17, fontWeight: 700, color, whiteSpace: "nowrap" } },
+            value ?? "–",
+            window.SP_REACT.createElement("span", { style: { fontSize: 11, fontWeight: 400, color: MUTED } },
+                " ",
+                unit)));
+}
+// Four bars, as on the phone page
+function Bars({ rssi }) {
+    const n = rssi >= -55 ? 4 : rssi >= -65 ? 3 : rssi >= -75 ? 2 : 1;
+    return window.SP_REACT.createElement("svg", { viewBox: "0 0 16 12", width: "20", style: { flex: "none" }, fill: "currentColor" }, [0, 1, 2, 3].map((i) => window.SP_REACT.createElement("rect", { key: i, x: i * 4, y: 9 - i * 3, width: 3, height: 3 + i * 3, rx: 1, opacity: i < n ? 1 : 0.3 })));
+}
+// Result of a Wi-Fi test in plain words
+function testText(t) {
+    if (t.state !== "ok")
+        return `${t.ssid ? `Couldn't connect to ${t.ssid}: ` : ""}${t.msg || "no answer"}.`;
+    if (t.reach !== "ok")
+        return `Connected to ${t.ssid}, but your phone can't reach the Pico there. Is it a guest network?`;
+    return t.inet === "ok" ? `Connected to ${t.ssid}. Everything works.` : `Connected to ${t.ssid}. It has no internet, but the phone page works.`;
+}
+// Starts a test and waits for its result
+async function runTest(begin) {
+    try {
+        const start = await begin;
+        if (start.seq === undefined)
+            return { good: false, text: start.msg || "The Pico didn't answer. Try again." };
+        for (let k = 0; k < 60; k++) {
+            await new Promise((r) => setTimeout(r, 1000));
+            const t = await wifiResult();
+            if (!t || t.state === "checking")
+                continue;
+            if (t.seq === start.seq)
+                return { good: t.state === "ok" && t.reach === "ok", text: testText(t) };
+            break;
+        }
+    }
+    catch (e) { /* said below */ }
+    return { good: false, text: "No result. Try again." };
+}
+function Result({ r }) {
+    const color = r.good ? GREEN : RED;
+    return window.SP_REACT.createElement("div", { style: { margin: "6px 0", padding: "9px 12px", borderRadius: 8, fontSize: 13, lineHeight: 1.35, borderLeft: `3px solid ${color}`,
+            background: `color-mix(in srgb, ${color} 14%, transparent)` } }, r.text);
+}
+// Pick a network, type its password, connect. Saved only if it works.
+function WifiModal({ closeModal, current }) {
+    const [nets, setNets] = SP_REACT.useState(null); // null = still looking
+    const [net, setNet] = SP_REACT.useState(null); // chosen; ssid "" = type the name
+    const [name, setName] = SP_REACT.useState("");
+    const [password, setPassword] = SP_REACT.useState("");
+    const [busy, setBusy] = SP_REACT.useState(""); // name of the network being tried
+    const [result, setResult] = SP_REACT.useState(null);
+    const alive = SP_REACT.useRef(true);
+    const look = async () => {
+        setNets(null);
+        for (let k = 0; k < 12 && alive.current; k++) {
+            let r = null;
+            try {
+                r = await wifiNetworks(k === 0);
+            }
+            catch (e) { /* again */ }
+            if (r && !r.scanning && (r.list.length > 0 || k > 3)) {
+                if (alive.current)
+                    setNets(r.list);
+                return;
+            }
+            await new Promise((x) => setTimeout(x, 1000));
+        }
+        if (alive.current)
+            setNets([]);
+    };
+    SP_REACT.useEffect(() => { look(); return () => { alive.current = false; }; }, []);
+    const go = async (label, begin) => {
+        setBusy(label);
+        setResult(null);
+        const r = await runTest(begin());
+        if (!alive.current) {
+            toaster.toast({ title: "Pico Wi-Fi", body: r.text });
+            return;
+        } // window closed meanwhile
+        setBusy("");
+        setResult(r);
+    };
+    const ssid = net?.ssid || name.trim();
+    const pick = (n) => {
+        setResult(null);
+        setPassword("");
+        setNet(n);
+        if (n.ssid && !n.lock)
+            go(n.ssid, () => wifiJoin(n.ssid, ""));
+    };
+    const row = { display: "flex", alignItems: "center", gap: 12, width: "100%", textAlign: "left", margin: "0 0 6px", padding: "10px 14px" };
+    const grow = { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" };
+    let body;
+    if (busy) {
+        body = window.SP_REACT.createElement("div", { style: { textAlign: "center", padding: "30px 0" } },
+            window.SP_REACT.createElement(DFL.Spinner, { style: { width: 40 } }),
+            window.SP_REACT.createElement("div", { style: { marginTop: 14 } },
+                "Connecting to ",
+                busy,
+                "\u2026"),
+            window.SP_REACT.createElement("div", { style: { color: MUTED, fontSize: 13, marginTop: 4 } }, "Up to 30 seconds"));
+    }
+    else if (result?.good) {
+        body = window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
+            window.SP_REACT.createElement(Result, { r: result }),
+            window.SP_REACT.createElement(DFL.DialogButtonPrimary, { style: { marginTop: 10 }, onClick: () => closeModal?.() }, "Done"));
+    }
+    else if (net && (net.lock || !net.ssid)) {
+        body = window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
+            result && window.SP_REACT.createElement(Result, { r: result }),
+            !net.ssid && window.SP_REACT.createElement(DFL.TextField, { label: "Network name", value: name, focusOnMount: true, onChange: (e) => setName(e.target.value) }),
+            window.SP_REACT.createElement(DFL.TextField, { label: net.ssid ? `Password for ${net.ssid}` : "Password (empty if it has none)", value: password, bIsPassword: true, focusOnMount: !!net.ssid, onChange: (e) => setPassword(e.target.value) }),
+            window.SP_REACT.createElement(DFL.Focusable, { style: { display: "flex", gap: 10, marginTop: 14 }, "flow-children": "horizontal" },
+                window.SP_REACT.createElement(DFL.DialogButton, { onClick: () => { setNet(null); setResult(null); } }, "Back"),
+                window.SP_REACT.createElement(DFL.DialogButtonPrimary, { disabled: !ssid || (net.lock ? password.length < 8 : password.length > 0 && password.length < 8), onClick: () => go(ssid, () => wifiJoin(ssid, password)) }, "Connect")));
+    }
+    else {
+        body = window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
+            result && window.SP_REACT.createElement(Result, { r: result }),
+            window.SP_REACT.createElement(DFL.DialogButton, { style: row, onClick: () => go("this console's Wi-Fi", () => wifiTest(true)) },
+                window.SP_REACT.createElement(FaGamepad, null),
+                window.SP_REACT.createElement("span", { style: grow }, "Same Wi-Fi as this console"),
+                window.SP_REACT.createElement("span", { style: { fontSize: 12, opacity: .7 } }, "no password needed")),
+            window.SP_REACT.createElement("div", { style: { color: MUTED, fontSize: 13, margin: "12px 2px 6px" } }, nets === null ? "Looking for networks…" : nets.length ? "Or choose one" : "No networks found"),
+            nets?.map((n) => window.SP_REACT.createElement(DFL.DialogButton, { key: n.ssid, style: row, onClick: () => pick(n) },
+                window.SP_REACT.createElement(Bars, { rssi: n.rssi }),
+                window.SP_REACT.createElement("span", { style: grow }, n.ssid),
+                n.ssid === current && window.SP_REACT.createElement("span", { style: { fontSize: 12, color: GREEN } }, "used now"),
+                n.lock && window.SP_REACT.createElement(FaLock, { size: 12 }))),
+            nets && window.SP_REACT.createElement(DFL.DialogButton, { style: row, onClick: () => pick({ ssid: "", rssi: 0, lock: false }) },
+                window.SP_REACT.createElement(FaWifi, null),
+                window.SP_REACT.createElement("span", { style: grow }, "Type a name\u2026")),
+            nets && window.SP_REACT.createElement(DFL.DialogButton, { style: row, onClick: look },
+                window.SP_REACT.createElement(FaClock, null),
+                window.SP_REACT.createElement("span", { style: grow }, "Search again")),
+            window.SP_REACT.createElement("div", { style: { color: MUTED, fontSize: 12, marginTop: 8 } }, "The Pico sees only 2.4 GHz networks. Choose one your phone uses too."));
+    }
+    return window.SP_REACT.createElement(DFL.ModalRoot, { closeModal: closeModal, onCancel: closeModal },
+        window.SP_REACT.createElement(DFL.DialogHeader, null, "Wi-Fi for the phone page"),
+        window.SP_REACT.createElement(DFL.DialogBody, null, body));
+}
+function PhoneSection({ st, cfg, change }) {
+    const [testing, setTesting] = SP_REACT.useState(false);
+    const [result, setResult] = SP_REACT.useState(null);
+    const alive = SP_REACT.useRef(true);
+    SP_REACT.useEffect(() => () => { alive.current = false; }, []);
+    const test = async (copy) => {
+        setTesting(true);
+        setResult(null);
+        const r = await runTest(wifiTest(copy));
+        if (alive.current) {
+            setTesting(false);
+            setResult(r);
+        }
+        else
+            toaster.toast({ title: "Pico Wi-Fi", body: r.text }); // the menu was closed
+    };
+    const w = st.wifi;
+    const on = cfg.wifi_mode !== 3;
+    const broken = !w.ssid || (w.last !== "" && w.last !== "ok"); // "" = not tried yet
+    return (window.SP_REACT.createElement(DFL.PanelSection, { title: "Phone page" },
+        window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+            window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: !on ? "#9aa0a6" : broken ? RED : GREEN },
+                    window.SP_REACT.createElement(FaMobileAlt, null)), label: !on ? "Only while the console is on" : !w.ssid ? "Wi-Fi isn't set up" : broken ? "Wi-Fi doesn't work" : "Ready", description: window.SP_REACT.createElement("div", { style: { display: "flex", alignItems: "center", gap: 8 } },
+                    on && !broken && !!w.rssi && window.SP_REACT.createElement(Bars, { rssi: w.rssi }),
+                    window.SP_REACT.createElement("span", null, !on ? "Open bc250.local on your phone" : !w.ssid ? "Press the button below" : broken ? `${w.ssid}: ${w.last}` : `${w.ssid} · open bc250.local`)) })),
+        on && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+            window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", bottomSeparator: "none", disabled: testing, onClick: () => test(broken) }, testing ? "One moment, up to 30 s…" : broken ? "Use this console's Wi-Fi" : "Test connection")),
+        on && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+            window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", disabled: testing, onClick: () => DFL.showModal(window.SP_REACT.createElement(WifiModal, { current: w.ssid ?? "" })) }, "Choose another Wi-Fi")),
+        result && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+            window.SP_REACT.createElement(Result, { r: result })),
+        window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+            window.SP_REACT.createElement(DFL.ToggleField, { label: "Works when console is off", checked: on, onChange: (v) => change("wifi_mode", v ? 1 : 3) }))));
 }
 function Content() {
     const [s, setS] = SP_REACT.useState(null);
@@ -164,12 +346,12 @@ function Content() {
                     }
                     else if (++misses.current >= 2) { // one miss is normal while USB re-plugs
                         haveCfg = false;
-                        setProblem(r.error || "no_answer");
+                        setProblem(r.error || "The Pico didn't answer. One moment.");
                     }
                 }
                 catch (e) {
                     if (alive && ++misses.current >= 2)
-                        setProblem("backend");
+                        setProblem("The plugin stopped. Restart the console.");
                 }
             }
             if (alive)
@@ -183,7 +365,7 @@ function Content() {
         if (!old)
             return;
         busy.current = true;
-        setCfg({ ...old, [key]: key === "ha_on" ? value === 1 : value });
+        setCfg({ ...old, [key]: value });
         let ok = false;
         try {
             ok = await setSetting(key, value);
@@ -205,14 +387,10 @@ function Content() {
             toaster.toast({ title: "BC-250", body: failed });
     };
     if (problem) {
-        const text = {
-            no_port: "The Pico's USB port (/dev/bc250) isn't there. Check the USB cable, and run steamos/install.sh once.",
-            no_answer: "The Pico doesn't answer. This panel needs firmware v12.2 or newer.",
-            backend: "The plugin's background part isn't running. Restart the console.",
-        };
-        return window.SP_REACT.createElement(DFL.PanelSection, { title: "Not connected" },
+        return window.SP_REACT.createElement(DFL.PanelSection, null,
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.Field, { description: text[problem] ?? problem })));
+                window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: RED },
+                        window.SP_REACT.createElement(FaPowerOff, null)), label: "Not connected", description: problem })));
     }
     if (!s?.status || !cfg)
         return window.SP_REACT.createElement(DFL.PanelSection, null,
@@ -224,40 +402,39 @@ function Content() {
     if (!auto.some((o) => o.data === cfg.auto_off))
         auto.push({ data: cfg.auto_off, label: cfg.auto_off + " minutes" });
     const left = st.auto_off.in;
-    const ha = cfg.mqtt_host !== "";
     return (window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
-        cfg.auto_off > 0 && left >= 0 && window.SP_REACT.createElement(DFL.PanelSection, null,
-            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.Field, { label: left <= 60 ? `Turns off in ${left} s` : `Turns off in ${Math.ceil(left / 60)} min`, description: "if not used. Any controller button starts the time over.", focusable: true },
-                    window.SP_REACT.createElement(FaPowerOff, null)))),
+        window.SP_REACT.createElement(DFL.PanelSection, null,
+            t && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement("div", { style: { display: "flex", gap: 6, padding: "4px 0 8px" } },
+                    window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaThermometerHalf, null), value: t.gpu, unit: "\u00B0C", hot: 85 }),
+                    window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaMicrochip, null), value: t.cpu, unit: "\u00B0C", hot: 90 }),
+                    window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaBolt, null), value: t.watt, unit: "W" }),
+                    window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaFan, null), value: t.front, unit: "" }))),
+            cfg.auto_off > 0 && left >= 0 && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: left <= 300 ? RED : YELLOW },
+                        window.SP_REACT.createElement(FaPowerOff, null)), label: left <= 60 ? `Turns off in ${left} s` : `Turns off in ${Math.ceil(left / 60)} min`, description: "Press any button to stay on" }))),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Controllers" },
             st.ctrls.length === 0 && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.Field, { label: "None paired yet" })),
+                window.SP_REACT.createElement(DFL.Field, { icon: window.SP_REACT.createElement(Badge, { color: "#9aa0a6" },
+                        window.SP_REACT.createElement(FaGamepad, null)), label: "None yet", description: "Pair one with the button below" })),
             sorted(st.ctrls).map((c) => (window.SP_REACT.createElement(DFL.PanelSectionRow, { key: c.addr },
-                window.SP_REACT.createElement(DFL.Field, { label: c.name, description: battery(c), focusable: true },
-                    window.SP_REACT.createElement(BatteryIcon, { c: c }))))),
+                window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: c.conn ? GREEN : "#9aa0a6" },
+                        window.SP_REACT.createElement(FaGamepad, null)), label: c.name, description: window.SP_REACT.createElement("div", null,
+                        window.SP_REACT.createElement("div", null, !c.conn ? "Not connected" : c.sig && c.sig < -80 ? "Connected · weak signal, move closer" : "Connected"),
+                        window.SP_REACT.createElement(Battery, { c: c })) })))),
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", disabled: st.pair.active, description: st.pair.active ? "Put the new controller in pairing mode now." : undefined, onClick: () => run("pair", "Pairing didn't start. Try again.") }, st.pair.active ? `Waiting for a controller… ${st.pair.left} s` : "Pair a new controller"))),
-        window.SP_REACT.createElement(DFL.PanelSection, { title: "Power" },
+                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", disabled: st.pair.active, description: st.pair.active ? "Hold the pairing button on the new controller now." : undefined, onClick: () => run("pair", "Pairing didn't start. Try again.") }, st.pair.active ? `Waiting… ${st.pair.left} s` : "Add a controller"))),
+        window.SP_REACT.createElement(PhoneSection, { st: st, cfg: cfg, change: change }),
+        window.SP_REACT.createElement(DFL.PanelSection, { title: "Settings" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.DropdownItem, { label: "Turn off when not used", rgOptions: auto, selectedOption: cfg.auto_off, onChange: (o) => change("auto_off", o.data) }))),
-        window.SP_REACT.createElement(DFL.PanelSection, { title: "Sounds" },
+                window.SP_REACT.createElement(DFL.DropdownItem, { icon: window.SP_REACT.createElement(FaClock, null), label: "Turn off when not used", layout: "below", rgOptions: auto, selectedOption: cfg.auto_off, onChange: (o) => change("auto_off", o.data) })),
+            cfg.buzzer.usable && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement(DFL.DropdownItem, { icon: window.SP_REACT.createElement(FaVolumeUp, null), label: "Beeps", layout: "below", rgOptions: options(SOUND), selectedOption: cfg.sound, onChange: async (o) => { await change("sound", o.data); if (o.data !== 2)
+                        action("beep"); } })),
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.DropdownItem, { label: "Buzzer", rgOptions: options(SOUND), selectedOption: cfg.sound, disabled: !cfg.buzzer.usable, description: cfg.buzzer.usable ? undefined : "No buzzer connected", onChange: (o) => change("sound", o.data) })),
-            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", disabled: !cfg.buzzer.usable || cfg.sound === 2, onClick: () => run("beep", "No sound: the Pico didn't play it.") }, "Test"))),
-        window.SP_REACT.createElement(DFL.PanelSection, { title: "Pico Wi-Fi" },
-            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.DropdownItem, { label: "Wi-Fi is on", rgOptions: options(WIFI), selectedOption: cfg.wifi_mode, description: "For the phone page. It shares the radio with the controllers.", onChange: (o) => change("wifi_mode", o.data) })),
-            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: () => run(st.wifi.on ? "wifi off" : "wifi on", "The Pico didn't answer. Try again.") }, st.wifi.on ? "Turn off now" : "Turn on for 30 minutes")),
-            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.ToggleField, { label: "Home Assistant", checked: cfg.ha_on, disabled: !ha, description: ha ? undefined : "Set the broker on the phone page first", onChange: (v) => change("ha_on", v ? 1 : 0) }))),
-        window.SP_REACT.createElement(DFL.PanelSection, { title: "Info" },
-            t && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.Field, { label: "Temperatures", focusable: true, description: `GPU ${t.gpu ?? "–"} °C · CPU ${t.cpu ?? "–"} °C · ${t.watt ?? "–"} W · fans ${t.front ?? "–"} / ${t.back ?? "–"} rpm` })),
-            window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.Field, { label: "Pico firmware", description: st.version, focusable: true })))));
+                window.SP_REACT.createElement("div", { style: { textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" } },
+                    "Pico ",
+                    st.version)))));
 }
 // Sent by main.py 10, 5 and 1 min before the Pico turns the console off
 function autoOffWarning(min) {
@@ -269,13 +446,26 @@ function autoOffWarning(min) {
         critical: min === 1,
     });
 }
+// Sent by main.py once after the console has started
+function wifiProblem(problem) {
+    toaster.toast({
+        title: problem === "none" ? "The Pico has no Wi-Fi" : "The Pico can't join your Wi-Fi",
+        body: "To fix it: ... button, plug icon, BC-250, \"Use this console's Wi-Fi\".",
+        icon: window.SP_REACT.createElement(FaWifi, null),
+        duration: 10000,
+    });
+}
 var index = definePlugin(() => {
+    addEventListener("wifi_problem", wifiProblem);
     addEventListener("auto_off_warning", autoOffWarning);
     return {
         name: "BC-250",
         content: window.SP_REACT.createElement(Content, null),
         icon: window.SP_REACT.createElement(FaPowerOff, null),
-        onDismount() { removeEventListener("auto_off_warning", autoOffWarning); },
+        onDismount() {
+            removeEventListener("auto_off_warning", autoOffWarning);
+            removeEventListener("wifi_problem", wifiProblem);
+        },
     };
 });
 

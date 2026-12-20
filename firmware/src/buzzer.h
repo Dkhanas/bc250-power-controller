@@ -19,7 +19,6 @@ typedef enum {
     SND_FORCE_TICK,     // holding past 4.5 s (console on): tick every 0.25 s
     SND_FORCE_OFF,      // hold 5 s -> force off: long low tone
     SND_WIFI_ON,        // hold 8 s -> Wi-Fi on: two high beeps
-    SND_WIFI_OFF,       // controller combo -> Wi-Fi off: two falling beeps
     SND_AUTO_OFF_WARN,  // "turn off when not used": 1 minute left - three beeps
     SND_TEST,           // Settings -> Sounds -> Test
     SND_COUNT

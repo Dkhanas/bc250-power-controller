@@ -15,8 +15,6 @@
     7, TUSB_DESC_ENDPOINT, _ep_in, TUSB_XFER_INTERRUPT, 32, 0, 1, \
     7, TUSB_DESC_ENDPOINT, _ep_out, TUSB_XFER_INTERRUPT, 32, 0, 8
 
-// Is pad `idx` enumerated and its IN endpoint free?
-bool xinput_ready(uint8_t idx);
 // Queue a report. Returns false if not ready (try again next loop).
 bool xinput_send(uint8_t idx, const xinput_report_t* report);
 

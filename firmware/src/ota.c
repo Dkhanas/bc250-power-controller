@@ -210,7 +210,6 @@ static int up_fail(char* err, int en, const char* m) {
     return -1;
 }
 
-bool ota_busy(void) { return up.active; }
 
 void ota_cancel(void) {
     if (up.active && up.wrote) flash_erase(up.part_off, FLASH_SECTOR_SIZE);   // a partial image must never look bootable

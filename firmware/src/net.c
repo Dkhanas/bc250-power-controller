@@ -41,7 +41,6 @@ static bool setup_scanned;         // network list taken before opening the hots
 static uint8_t ap_channel;         // channel the hotspot runs on (0 = not running)
 static void wtest_abort(const char* why);
 static uint32_t req_until;         // Wi-Fi requested until (0 = no request)
-static bool forced_off;            // v12: turned off with the controller combo (until a request / console on-off)
 
 static bool console_on;            // for WIFI_MODE_WHILE_OFF
 static uint32_t start_hold_until;  // v12.5: console starting: Wi-Fi on until then (0 = no)
@@ -51,22 +50,66 @@ static uint32_t now_ms_net(void) { return to_ms_since_boot(get_absolute_time());
 const char* net_mode_name(int mode) {
     switch (mode) {
         case WIFI_MODE_ALWAYS: return "always on";
-        case WIFI_MODE_WHILE_OFF: return "only while the console is off";
+        case WIFI_MODE_WHILE_OFF: return "automatic";   // v12.6 (was "only while the console is off")
         case WIFI_MODE_ON_REQUEST: return "only when turned on";
         default: return "off";
     }
 }
 
 void net_wifi_request(void) {
-    forced_off = false;
     req_until = now_ms_net() + WIFI_REQUEST_MS;
     if (!req_until) req_until = 1;
     printf("bc250: wifi: turned on for %lu min%s\n", (unsigned long)(WIFI_REQUEST_MS / 60000),
            settings.ssid[0] ? " (after the last use of the page)" : " - join BC250-setup on your phone");
 }
 
-void net_console_on(bool on) {
-    if (on != console_on) forced_off = false;   // v12: the mode takes over again
+// ---- v12.6: the phone page moves between the Pico (console off) and SteamOS (console on, over USB), see config.h
+static char page_ip[16];           // SteamOS' address, kept while the console is off: the open page needs both
+static char pico_ip[16];           // the Pico's last address, for the same reason
+static uint32_t page_at;           // last sign of life
+static bool page_seen;             // since the console was switched on
+static bool page_lost_logged;
+static bool stopping;              // shutdown under way
+static uint32_t bye_until, prepare_until;   // 0 = no
+static void ctest_abort(const char* why);
+static uint8_t scan_req;           // search for networks although Wi-Fi is off: 1 = wanted, 2 = running
+
+static bool until(uint32_t t, uint32_t end) { return end && (int32_t)(t - end) < 0; }
+static uint32_t at(uint32_t t) { return t ? t : 1; }
+static bool page_lost(uint32_t t) { return console_on && page_seen && ms_since(t, page_at) > PAGE_LOST_MS; }
+
+void net_prepare(void) { prepare_until = at(now_ms_net() + WIFI_PREPARE_MS); }
+
+void net_page(const char* a) {
+    uint32_t t = now_ms_net();
+    ip4_addr_t ip;
+    if (strcmp(a, "bye") == 0) {          // SteamOS is shutting down (from its own menu): take the page over
+        if (!bye_until) printf("bc250: page: SteamOS is shutting down - Wi-Fi on\n");
+        bye_until = at(t + PAGE_BYE_MAX_MS);
+        page_seen = false;
+        ctest_abort("the console is shutting down");
+    } else if (strcmp(a, "off") == 0) {   // service stopped on purpose (update, removed): not a crash
+        page_seen = false;
+        bye_until = 0;
+    } else if (strlen(a) < sizeof(page_ip) && ip4addr_aton(a, &ip)) {
+        if (!console_on) return;
+        if (!page_seen) printf("bc250: page: SteamOS has it (http://%s)\n", a);
+        else if (page_lost_logged) printf("bc250: page: SteamOS answers again\n");
+        page_seen = true;
+        page_lost_logged = false;
+        page_at = t;
+        bye_until = 0;
+        snprintf(page_ip, sizeof(page_ip), "%s", a);
+    }
+}
+
+void net_console_state(bool on, bool stop) {
+    if (stop || on != console_on) ctest_abort("the console is shutting down");
+    stopping = stop;
+    if (on != console_on) {
+        page_seen = page_lost_logged = false;
+        bye_until = prepare_until = 0;
+    }
     if (on && !console_on) {   // v12.5.1: stays on until the console is ready, however it was switched on
         start_hold_until = now_ms_net() + READY_WAIT_MS + WIFI_WHILE_OFF_GRACE_MS;
         if (!start_hold_until) start_hold_until = 1;
@@ -81,26 +124,18 @@ void net_console_ready(void) {   // long enough for the page to see it
     if (!start_hold_until) start_hold_until = 1;
 }
 
-static bool req_active(uint32_t t) { return req_until && (int32_t)(t - req_until) < 0; }
+static bool req_active(uint32_t t) { return until(t, req_until); }
 
 // May Wi-Fi run right now? A request turns it on in every mode.
 static bool wifi_allowed(uint32_t t) {
-    if (forced_off) return false;   // v12
     if (req_active(t)) return true;
     switch (settings.wifi_mode) {
         case WIFI_MODE_ALWAYS: return true;
         case WIFI_MODE_WHILE_OFF:
-            return !console_on || (start_hold_until && (int32_t)(t - start_hold_until) < 0);
+            return !console_on || stopping || until(t, start_hold_until) || until(t, bye_until) || until(t, prepare_until) ||
+                   page_lost(t);
         default: return false;
     }
-}
-bool net_wifi_is_on(void) { return wifi_allowed(now_ms_net()); }
-
-void net_wifi_off_now(void) {
-    req_until = 0;
-    forced_off = true;
-    printf("bc250: wifi: turned off from the controller (back on with the combo, the case button 8 s, or when the "
-           "console switches %s)\n", console_on ? "off" : "on");
 }
 
 static char id_hex[8];   // last 3 bytes of the board id, e.g. "a1b2c3"
@@ -113,6 +148,8 @@ void net_notify_change(void) { change_pending = true; }
 void net_radio_was_reset(void) {
     sta_enabled = false;   // the chip lost its Wi-Fi state; the netifs were removed
     mdns_on_netif = false;
+    scan_req = 0;
+    ctest_abort("the radio was reset - try again");   // v12.6
     if (ap_on) {
         dhcpd_stop();
         dnsd_stop();
@@ -133,6 +170,16 @@ static void scan_start(uint32_t t);
 static void scan_task(uint32_t t);
 static int setup_channel(void);
 static int json_str(char* out, int n, const char* s);
+
+// v12.6: how the last try to join the saved network ended: "" = not tried since the Pico started, "ok", or what went wrong
+static char last_join[64];
+static int32_t last_rssi;
+static const char* join_error(int ls) {
+    return ls == CYW43_LINK_BADAUTH ? "wrong password"
+           : ls == CYW43_LINK_NONET ? "network not found (out of range, or 5 GHz only?)"
+                                    : "the network refused the connection";
+}
+static void joined(const char* r) { snprintf(last_join, sizeof(last_join), "%s", r); }
 
 static void sta_stop(void) {
     if (w == W_UP) mqtt_on_wifi(false);
@@ -173,6 +220,8 @@ static void ap_stop(void) {
     ap_on = false;
     printf("bc250: wifi: setup hotspot off\n");
 }
+
+static bool wifi_settings_changed(bool first);
 
 static void wifi_start(uint32_t t) {
     if (!sta_enabled) {
@@ -294,6 +343,189 @@ static int wtest_json(char* b, int n) {
                     wt.st == WT_RUNNING ? (long)((int32_t)(wt.deadline - now_ms_net()) / 1000) : 0L);
 }
 
+// ---- v12.6: "Test connection" from SteamOS over USB, while the console is on (no hotspot involved)
+// Joins the saved network, or a new one that is saved only if joining works; then tries to reach USB_TEST_HOST. Stays
+// connected until SteamOS has opened the Pico's page (POST /api/wifi_test_done) or USB_TEST_HOLD_MS.
+typedef enum { CT_IDLE, CT_START, CT_JOIN, CT_NET, CT_HOLD } ctest_state_t;
+static struct {
+    ctest_state_t st;
+    bool fresh, ok, retried, sock_done, sock_ok;
+    char ssid[33], pass[64], ip[16], msg[96], inet[8];
+    uint32_t seq, deadline, retry_at;
+    struct tcp_pcb* pcb;
+    ip_addr_t host;
+} ct;
+
+static void ct_sock_close(void) {
+    if (!ct.pcb) return;
+    tcp_arg(ct.pcb, NULL);
+    tcp_err(ct.pcb, NULL);
+    tcp_abort(ct.pcb);
+    ct.pcb = NULL;
+}
+
+static bool ctest_begin(const char* ssid, const char* pass, const char** err) {
+    if (ct.st != CT_IDLE) return *err = "A test is already running", false;
+    if (stopping || bye_until) return *err = "The console is shutting down", false;
+    if (!ssid[0] && !settings.ssid[0]) return *err = "No network is set", false;
+    ct.fresh = ssid[0] != 0;
+    snprintf(ct.ssid, sizeof(ct.ssid), "%s", ct.fresh ? ssid : settings.ssid);
+    snprintf(ct.pass, sizeof(ct.pass), "%s", ct.fresh ? pass : settings.pass);
+    ct.ok = ct.retried = false;
+    ct.ip[0] = ct.msg[0] = ct.inet[0] = 0;
+    ct.seq++;
+    ct.st = CT_START;
+    return true;
+}
+
+static void ctest_end(bool ok, const char* msg) {   // result; the connection is closed by wifi_task if it isn't needed
+    ct_sock_close();
+    ct.ok = ok;
+    snprintf(ct.msg, sizeof(ct.msg), "%s", msg);
+    memset(ct.pass, 0, sizeof(ct.pass));
+    ct.st = CT_IDLE;
+}
+
+static void ctest_abort(const char* why) {
+    if (ct.st == CT_IDLE) return;
+    bool ok = ct.st == CT_HOLD;
+    if (!ok) printf("bc250: wifi: test stopped (%s)\n", why);
+    ctest_end(ok, ok ? "" : why);
+    if (!ok) sta_stop();
+}
+
+static void ct_connect(uint32_t t) {
+    int auth = ct.pass[0] ? CYW43_AUTH_WPA2_MIXED_PSK : CYW43_AUTH_OPEN;
+    cyw43_arch_wifi_connect_async(ct.ssid, ct.pass[0] ? ct.pass : NULL, auth);
+    ct.retry_at = 0;
+    (void)t;
+}
+
+static err_t ct_connected(void* arg, struct tcp_pcb* pcb, err_t err) {
+    (void)arg;
+    (void)pcb;
+    ct.sock_ok = err == ERR_OK;
+    ct.sock_done = true;   // closed in ctest_task, not inside lwIP's callback
+    return ERR_OK;
+}
+static void ct_error(void* arg, err_t err) {
+    (void)arg;
+    (void)err;
+    ct.pcb = NULL;   // freed by lwIP
+    ct.sock_done = true;
+}
+static void ct_open(void) {
+    ct.pcb = tcp_new_ip_type(IPADDR_TYPE_V4);
+    if (!ct.pcb) {
+        ct.sock_done = true;
+        return;
+    }
+    tcp_err(ct.pcb, ct_error);
+    if (tcp_connect(ct.pcb, &ct.host, 80, ct_connected) != ERR_OK) {
+        ct_sock_close();
+        ct.sock_done = true;
+    }
+}
+static void ct_found(const char* name, const ip_addr_t* ip, void* arg) {
+    (void)name;
+    if (ct.st != CT_NET || (uint32_t)(uintptr_t)arg != ct.seq) return;   // a late answer to an older test
+    if (!ip) {
+        ct.sock_done = true;
+        return;
+    }
+    ct.host = *ip;
+    ct_open();
+}
+
+// Returns true while the test has the radio
+static bool ctest_task(uint32_t t) {
+    if (ct.st == CT_IDLE) return false;
+    if (ct.st == CT_START) {
+        if (scanning) return true;
+        if (ap_on) ap_stop();
+        printf("bc250: wifi: testing '%s'\n", ct.ssid);
+        ct.deadline = t + WIFI_TEST_MS;
+        ct.st = CT_JOIN;
+        if (ct.fresh || w != W_UP) {
+            sta_stop();
+            cyw43_arch_enable_sta_mode();
+            sta_enabled = true;
+            mdns_on_netif = false;
+            ct_connect(t);
+        }
+    }
+    if (ct.st == CT_JOIN) {
+        int ls = cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA);
+        if (ls == CYW43_LINK_UP) {
+            snprintf(ct.ip, sizeof(ct.ip), "%s", ip4addr_ntoa(netif_ip4_addr(sta_netif())));
+            snprintf(pico_ip, sizeof(pico_ip), "%s", ct.ip);
+            cyw43_wifi_get_rssi(&cyw43_state, &last_rssi);
+            joined("ok");
+            http_start();
+            if (ct.fresh) {
+                snprintf(settings.ssid, sizeof(settings.ssid), "%s", ct.ssid);
+                snprintf(settings.pass, sizeof(settings.pass), "%s", ct.pass);
+                settings_save();
+                seen_settings = settings_version;   // already connected to it: nothing to rejoin
+                wifi_settings_changed(false);
+            }
+            printf("bc250: wifi: test: joined, address %s%s\n", ct.ip, ct.fresh ? " - network saved" : "");
+            ct.st = CT_NET;
+            ct.sock_done = ct.sock_ok = false;
+            ct.deadline = t + USB_TEST_NET_MS;
+            err_t e = dns_gethostbyname(USB_TEST_HOST, &ct.host, ct_found, (void*)(uintptr_t)ct.seq);
+            if (e == ERR_OK) ct_open();
+            else if (e != ERR_INPROGRESS) ct.sock_done = true;
+            return true;
+        }
+        const char* why = NULL;
+        bool failed = ls == CYW43_LINK_BADAUTH || ls == CYW43_LINK_NONET || ls == CYW43_LINK_FAIL;
+        if (ct.retry_at) {
+            if ((int32_t)(t - ct.retry_at) >= 0) {
+                ct.retried = true;
+                cyw43_wifi_leave(&cyw43_state, CYW43_ITF_STA);
+                ct_connect(t);
+            }
+        } else if (failed && !ct.retried) {   // the first try after switching the radio on often misses the network
+            ct.retry_at = at(t + 2000);
+        } else if (failed) {
+            why = join_error(ls);
+        }
+        if (!why && (int32_t)(t - ct.deadline) >= 0)
+            why = ls == CYW43_LINK_JOIN || ls == CYW43_LINK_NOIP ? "joined, but the router gave no address (DHCP)"
+                                                                : "no answer from the network";
+        if (!why) return true;
+        printf("bc250: wifi: test failed: %s%s\n", why, ct.fresh ? " - nothing saved" : "");
+        if (!ct.fresh) joined(why);
+        ctest_end(false, why);
+        sta_stop();
+        w_retry_at = t;
+        return true;
+    }
+    if (ct.st == CT_NET) {
+        if (!ct.sock_done && (int32_t)(t - ct.deadline) < 0) return true;
+        snprintf(ct.inet, sizeof(ct.inet), "%s", ct.sock_ok ? "ok" : "failed");
+        ct_sock_close();
+        printf("bc250: wifi: test: %s %s\n", USB_TEST_HOST, ct.sock_ok ? "reached" : "not reached (no internet)");
+        ct.st = CT_HOLD;
+        ct.deadline = t + USB_TEST_HOLD_MS;
+        return true;
+    }
+    if ((int32_t)(t - ct.deadline) < 0) return true;   // CT_HOLD
+    ctest_end(true, "");
+    return false;   // wifi_task keeps the connection or closes it, as the mode says
+}
+
+static int ctest_json(char* b, int n) {
+    char ss[80], m[120];
+    json_str(ss, sizeof(ss), ct.ssid);
+    json_str(m, sizeof(m), ct.msg);
+    bool run = ct.st == CT_START || ct.st == CT_JOIN || ct.st == CT_NET;
+    return snprintf(b, (size_t)n, "{\"state\":\"%s\",\"seq\":%lu,\"ssid\":%s,\"msg\":%s,\"ip\":\"%s\",\"inet\":\"%s\",\"fresh\":%s}",
+                    !ct.seq ? "idle" : run ? "checking" : ct.ok || ct.st == CT_HOLD ? "ok" : "failed",
+                    (unsigned long)ct.seq, ss, m, ct.ip, ct.inet, ct.fresh ? "true" : "false");
+}
+
 // v12: settings are saved for many reasons (sound level, auto-off, PIN...). Only a different network name or
 // password means rejoining: before, every save dropped Wi-Fi for ~10 s (the page lost the Pico after each change).
 static bool wifi_settings_changed(bool first) {
@@ -309,6 +541,7 @@ static void wifi_task(uint32_t t) {
         bool first = seen_settings == 0xFFFFFFFFu;
         seen_settings = settings_version;
         if (!wifi_settings_changed(first)) goto settings_done;   // nothing for Wi-Fi (the mode is checked below)
+        joined("");   // v12.6: another network / password: not tried yet
         sta_fail_since = 0;
         if (ap_on && settings.ssid[0] && wt.st == WT_OK && t - wt.done_at < 1000) {
             ap_until = t + WIFI_TEST_SHOW_MS;   // checked + saved: hotspot stays until the page has shown it
@@ -323,9 +556,28 @@ static void wifi_task(uint32_t t) {
     }
 settings_done:
     if (bt_restarting()) return;   // the radio chip is being reset
+    if (page_lost(t) && !page_lost_logged) {
+        page_lost_logged = true;
+        printf("bc250: page: lost the SteamOS page for %lu s (frozen?) - Wi-Fi on\n", (unsigned long)(PAGE_LOST_MS / 1000));
+    }
+    if (ctest_task(t)) return;   // v12.6
 
     // ---- Wi-Fi allowed at all right now? (Settings: always / only while console off / only when turned on / off)
     if (!wifi_allowed(t)) {
+        // v12.6: the Wi-Fi page (through SteamOS) wants the list of networks: radio on just for the search
+        if (scan_req) {
+            if (!sta_enabled) {
+                cyw43_arch_enable_sta_mode();
+                sta_enabled = true;
+                mdns_on_netif = false;
+            }
+            if (scan_req == 1) {
+                scan_req = 2;
+                scan_start(t);
+            }
+            if (scanning) return;
+            scan_req = 0;
+        }
         if (ap_on || sta_enabled || w != W_OFF) {
             if (ap_on) ap_stop();
             sta_stop();
@@ -369,6 +621,7 @@ settings_done:
         if (wt.st == WT_OK && wt.shown && ap_until && (int32_t)(ap_until - (t + 4000)) > 0) ap_until = t + 4000;
         return;
     }
+    scan_req = 0;
     setup_scanned = false;   // next time the hotspot opens, look again
     if (ap_on) {
         ap_stop();
@@ -386,8 +639,15 @@ settings_done:
     int ls = sta_enabled ? cyw43_tcpip_link_status(&cyw43_state, CYW43_ITF_STA) : CYW43_LINK_DOWN;
     if (sta_enabled && ls == CYW43_LINK_UP) {
         sta_fail_since = 0;
+        static uint32_t rssi_at;
+        if (w != W_UP || t - rssi_at >= 30000) {   // v12.6: kept for when Wi-Fi is off again
+            rssi_at = t;
+            cyw43_wifi_get_rssi(&cyw43_state, &last_rssi);
+        }
         if (w != W_UP) {
             w = W_UP;
+            joined("ok");
+            snprintf(pico_ip, sizeof(pico_ip), "%s", ip4addr_ntoa(netif_ip4_addr(sta_netif())));
             printf("bc250: wifi: connected, address %s - open http://bc250.local (or http://%s)\n",
                    ip4addr_ntoa(netif_ip4_addr(sta_netif())), ip4addr_ntoa(netif_ip4_addr(sta_netif())));
             if (!mdns_inited) {
@@ -422,10 +682,12 @@ settings_done:
         printf("bc250: wifi: failed (%s) - retrying in %lu s\n",
                ls == CYW43_LINK_BADAUTH ? "wrong password" : ls == CYW43_LINK_NONET ? "network not found" : "error",
                (unsigned long)(wait / 1000));
+        joined(join_error(ls));
         w_deadline = 0;
         w_retry_at = t + wait;
     } else if (w_deadline && (int32_t)(t - w_deadline) >= 0) {
         printf("bc250: wifi: no connection after 30 s - retrying\n");
+        joined("no answer from the network");
         w_deadline = 0;
         w_retry_at = t + 5000;
     }
@@ -464,7 +726,7 @@ static int status_json(char* b, int n) {
     static bt_ctrl_info_t c[8];
     int nc = bt_controllers(c, 8);
     k += snprintf(b + k, (size_t)(n - k), ",\"ctrls\":[");
-    for (int i = 0; i < nc && k < n - 230; i++) {
+    for (int i = 0; i < nc && k < n - 700; i++) {
         char nm[60];
         json_str(nm, sizeof(nm), c[i].name);
         k += snprintf(b + k, (size_t)(n - k),
@@ -475,15 +737,20 @@ static int status_json(char* b, int n) {
     }
     bt_pair_info_t pi;
     bt_pairing_info(&pi);
-    char pn[60];
+    char pn[60], ss[80], lj[80];
     json_str(pn, sizeof(pn), pi.name);
+    json_str(ss, sizeof(ss), settings.ssid);
+    json_str(lj, sizeof(lj), last_join);
+    uint32_t t = now_ms_net();
     k += snprintf(b + k, (size_t)(n - k),
                   "],\"pair\":{\"active\":%s,\"left\":%d,\"seq\":%lu,\"result\":\"%s\",\"name\":%s},\"setup\":%s,"
-                  "\"wifi\":{\"mode\":%u,\"on\":%s,\"off_in\":%ld},\"auto_off\":{\"min\":%d,\"in\":%ld},\"version\":\"%s\",",
+                  "\"wifi\":{\"mode\":%u,\"on\":%s,\"off_in\":%ld,\"ssid\":%s,\"up\":%s,\"last\":%s,\"rssi\":%ld},"
+                  "\"hosts\":[\"%s\",\"%s\"],\"frozen\":%s,\"auto_off\":{\"min\":%d,\"in\":%ld},\"version\":\"%s\",",
                   pi.active ? "true" : "false", pi.left_s, (unsigned long)pi.seq, pi.result, pn, ap_on ? "true" : "false",
-                  settings.wifi_mode, net_wifi_is_on() ? "true" : "false",
+                  settings.wifi_mode, wifi_allowed(t) ? "true" : "false",
                   (settings.wifi_mode != WIFI_MODE_ALWAYS && req_active(now_ms_net()))
                       ? (long)((req_until - now_ms_net()) / 1000) : -1L,
+                  ss, w == W_UP ? "true" : "false", lj, (long)last_rssi, pico_ip, page_ip, page_lost(t) ? "true" : "false",
                   s.auto_off_min, s.auto_off_in_s,
                   FW_VERSION);
     if (k < n - 1) k += ota_status_json(b + k, n - k);   // v9: firmware slot / update result
@@ -573,7 +840,7 @@ static int networks_json(char* b, int n) {
                 order[i] = order[j];
                 order[j] = x;
             }
-    int k = snprintf(b, (size_t)n, "{\"scanning\":%s,\"list\":[", scanning ? "true" : "false");
+    int k = snprintf(b, (size_t)n, "{\"scanning\":%s,\"list\":[", scanning || scan_req ? "true" : "false");
     for (int i = 0; i < net_n && k < n - 90; i++) {
         char s[72];
         json_str(s, sizeof(s), nets[order[i]].ssid);
@@ -584,16 +851,19 @@ static int networks_json(char* b, int n) {
     return k;
 }
 
+static bool via_usb;   // v12.6: answering a request that came through SteamOS
+
 static int settings_json(char* b, int n) {
     char ss[80], mh[140], mu[70];
     json_str(ss, sizeof(ss), settings.ssid);
     json_str(mh, sizeof(mh), settings.mqtt_host);
     json_str(mu, sizeof(mu), settings.mqtt_user);
     return snprintf(b, (size_t)n,
-                    "{\"setup\":%s,\"ssid\":%s,\"mqtt_host\":%s,\"mqtt_port\":%u,\"mqtt_user\":%s,\"mqtt_pass\":%s,\"pin\":%s,"
+                    "{\"setup\":%s,\"usb\":%s,\"ha\":%s,\"ssid\":%s,\"mqtt_host\":%s,\"mqtt_port\":%u,\"mqtt_user\":%s,\"mqtt_pass\":%s,\"pin\":%s,"
                     "\"wifi_mode\":%u,\"auto_off\":%u,\"ha_on\":%s,"
                     "\"sound\":%u,\"buzzer\":{\"mode\":%u,\"found\":%s,\"usable\":%s,\"pin\":%d}}",
-                    ap_on ? "true" : "false", ss, mh, settings.mqtt_port, mu, settings.mqtt_pass[0] ? "true" : "false",
+                    ap_on && !via_usb ? "true" : "false", via_usb ? "true" : "false", FEATURE_HOME_ASSISTANT ? "true" : "false",
+                    ss, mh, settings.mqtt_port, mu, settings.mqtt_pass[0] ? "true" : "false",
                     settings.pin[0] ? "true" : "false", settings.wifi_mode, settings.auto_off_min,
                     settings.ha_on ? "true" : "false", settings.sound, settings.buzzer_mode,
                     buzzer_found() ? "true" : "false", buzzer_usable() ? "true" : "false", BUZZER_PIN);
@@ -659,7 +929,8 @@ static void settings_apply(const char* body, char* msg, int mn) {
     if (form_get(body, "sound", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1]) settings.sound = (uint8_t)(v[0] - '0');
     if (form_get(body, "buzzer_mode", v, sizeof(v)) && (v[0] == '0' || v[0] == '1') && !v[1])
         settings.buzzer_mode = (uint8_t)(v[0] - '0');
-    if (form_get(body, "wifi_mode", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1]) settings.wifi_mode = (uint8_t)(v[0] - '0');
+    if (form_get(body, "wifi_mode", v, sizeof(v)) && v[0] >= '0' && v[0] <= '3' && !v[1] &&
+        (FEATURE_HOME_ASSISTANT || v[0] == '1' || v[0] == '3')) settings.wifi_mode = (uint8_t)(v[0] - '0');
     if (form_get(body, "auto_off", v, sizeof(v)) && v[0]) {   // v11: minutes, 0 = never
         char* e;
         long m = strtol(v, &e, 10);
@@ -676,7 +947,7 @@ static void settings_apply(const char* body, char* msg, int mn) {
     }
     settings_save();
     printf("bc250: settings saved%s\n", wifi_changed ? " (Wi-Fi changed)" : "");
-    if (ap_on && settings.ssid[0])
+    if (ap_on && !via_usb && settings.ssid[0])
         snprintf(msg, (size_t)mn, "Saved. The BC-250 now joins your network: reconnect your phone to it and open http://bc250.local");
     else if (wifi_changed)
         snprintf(msg, (size_t)mn, "Saved. The BC-250 reconnects to the new network; this page stops answering until you're on it too.");
@@ -691,6 +962,11 @@ typedef struct {
     char req[1280];
     uint16_t len;
     bool done;
+    bool usb, local;   // v12.6: came over USB from SteamOS (no pcb); from a program on the console (no PIN needed)
+    int code;          // ... its answer
+    const char* type;
+    const char* body;
+    int blen;
     uint8_t idle;
     // v11: embedded file still to send (streamed as the send buffer frees up; files can exceed TCP_SND_BUF)
     const uint8_t* out;
@@ -733,21 +1009,46 @@ static void h_close(hconn_t* c) {
     c->pcb = NULL;
 }
 
+// v12.6: the page stays open while it moves between the Pico and SteamOS, so it asks "the other" address: allowed for
+// pages that came from one of our own addresses only.
+static int cors(hconn_t* c, char* b, int n) {
+    b[0] = 0;
+    const char* o = strstr(c->req, "\r\nOrigin: http://");
+    if (!o) o = strstr(c->req, "\r\norigin: http://");
+    if (!o) return 0;
+    o += 17;
+    size_t l = strcspn(o, "\r\n");
+    const char* ok[] = {"bc250.local", pico_ip, page_ip};
+    for (int i = 0; i < 3; i++)
+        if (ok[i][0] && l == strlen(ok[i]) && strncmp(o, ok[i], l) == 0)
+            return snprintf(b, (size_t)n, "Access-Control-Allow-Origin: http://%s\r\nVary: Origin\r\n", ok[i]);
+    return 0;
+}
+
 static void h_send_hdr(hconn_t* c, int code, const char* type, int blen, const char* extra) {
-    char hdr[220];
+    char hdr[460], co[100];
+    cors(c, co, sizeof(co));
     const char* msg = code == 200   ? "OK"
+                      : code == 204 ? "No Content"
                       : code == 302 ? "Found"
                       : code == 403 ? "Forbidden"
                       : code == 405 ? "Method Not Allowed"
                       : code == 409 ? "Conflict"
                                     : "Not Found";
-    int hl = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n%sConnection: close\r\n\r\n",
-                      code, msg, type, blen, extra ? extra : "Cache-Control: no-store\r\n");
+    int hl = snprintf(hdr, sizeof(hdr), "HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\n%s%sConnection: close\r\n\r\n",
+                      code, msg, type, blen, co, extra ? extra : "Cache-Control: no-store\r\n");
     tcp_write(c->pcb, hdr, (u16_t)hl, TCP_WRITE_FLAG_COPY | (blen ? TCP_WRITE_FLAG_MORE : 0));
 }
 
 // Dynamic body (copied)
 static void h_send(hconn_t* c, int code, const char* type, const char* body, int blen) {
+    if (c->usb) {
+        c->code = code;
+        c->type = type;
+        c->body = body;
+        c->blen = blen;
+        return;
+    }
     h_send_hdr(c, code, type, blen, NULL);
     if (blen) tcp_write(c->pcb, body, (u16_t)blen, TCP_WRITE_FLAG_COPY);
     tcp_output(c->pcb);
@@ -777,6 +1078,13 @@ static void h_pump(hconn_t* c) {
 
 // Data that stays put while it is sent (flash, or a buffer kept until the send ends), in pieces
 static void h_send_stream(hconn_t* c, const char* type, const uint8_t* d, uint32_t len, const char* extra) {
+    if (c->usb) {
+        c->code = 200;
+        c->type = type;
+        c->out = d;
+        c->out_left = len;
+        return;
+    }
     h_send_hdr(c, 200, type, (int)len, extra);
     c->out = d;
     c->out_left = len;
@@ -827,7 +1135,9 @@ static bool host_is_me(const char* req) {
 
 // ---- v11: log for the web page (one copy at a time; kept until it has been sent)
 static char log_copy[LOG_SIZE];
+static bool log_copy_usb;   // v12.6: being sent over USB
 static bool log_copy_busy(void) {
+    if (log_copy_usb) return true;
     for (int i = 0; i < HTTP_CONNS; i++)
         if (hc[i].pcb && hc[i].out_left && hc[i].out >= (const uint8_t*)log_copy &&
             hc[i].out < (const uint8_t*)log_copy + sizeof(log_copy))
@@ -870,24 +1180,26 @@ static int diag_json(char* b, int n) {
     return snprintf(b, (size_t)n,
                     "{\"uptime\":%lu,\"state\":\"%s\",\"version\":\"%s\",\"restarts\":%lu,"
                     "\"wifi\":{\"mode\":%u,\"ssid\":%s,\"up\":%s,\"ip\":\"%s\",\"rssi\":%ld,\"setup\":%s},"
-                    "\"mqtt\":{\"on\":%s,\"set\":%s,\"connected\":%s},"
+                    "\"mqtt\":{\"avail\":%s,\"on\":%s,\"set\":%s,\"connected\":%s},"
                     "\"buzzer\":{\"found\":%s,\"usable\":%s,\"sound\":%u},"
                     "\"bt\":{\"on\":%s,\"ready\":%s,\"last_ok\":%lu,\"conn_try\":%lu,\"conn_fail\":%lu,"
-                    "\"repairs\":%lu,\"repairs_ok\":%lu,\"keys_restored\":%lu,\"gave_up\":%s},"
+                    "\"repairs\":%lu,\"repairs_ok\":%lu,\"keys_restored\":%lu,\"link_us\":%lu,\"gave_up\":%s},"
                     "\"warn\":[%s]}",
                     (unsigned long)s.uptime_s, s.state, FW_VERSION, (unsigned long)s.restarts, settings.wifi_mode, ss,
                     w == W_UP ? "true" : "false", ip, (long)rssi, ap_on ? "true" : "false",
-                    settings.ha_on ? "true" : "false", mq_set ? "true" : "false", mq_ok ? "true" : "false",
+                    FEATURE_HOME_ASSISTANT ? "true" : "false", settings.ha_on ? "true" : "false", mq_set ? "true" : "false", mq_ok ? "true" : "false",
                     buzzer_found() ? "true" : "false", buzzer_usable() ? "true" : "false", settings.sound,
                     s.bt_on ? "true" : "false", h.ready ? "true" : "false", (unsigned long)h.last_ok_s,
                     (unsigned long)h.conn_try, (unsigned long)h.conn_fail, (unsigned long)h.repairs,
-                    (unsigned long)h.repairs_ok, (unsigned long)h.keys_restored,
+                    (unsigned long)h.repairs_ok, (unsigned long)h.keys_restored, (unsigned long)h.link_us,
                     (h.gave_up || s.bt_dead) ? "true" : "false", warn);
 }
 
 static char resp[3072];   // response buffer (lwIP callbacks run one at a time; keeps it off the small stack)
 
 static void h_handle(hconn_t* c) {
+    bool ap_on_ = ap_on;
+#define ap_on (ap_on_ && !c->usb)   // v12.6: a request over USB has nothing to do with the setup hotspot
     char method[8] = "", path[48] = "";
     sscanf(c->req, "%7s %47s", method, path);
     char* q = strchr(path, '?');
@@ -895,6 +1207,14 @@ static void h_handle(hconn_t* c) {
     bool get = strcmp(method, "GET") == 0, post = strcmp(method, "POST") == 0;
     const char* body = strstr(c->req, "\r\n\r\n");
     body = body ? body + 4 : "";
+    if (strcmp(method, "OPTIONS") == 0) {   // v12.6: the browser asks before a request to "the other" address
+        h_send_hdr(c, 204, "text/plain", 0,
+                   "Access-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: X-PIN, Content-Type\r\n"
+                   "Access-Control-Allow-Private-Network: true\r\nAccess-Control-Max-Age: 600\r\n");
+        tcp_output(c->pcb);
+        c->done = true;
+        return;
+    }
 
     // Somebody is using the page: keeps Wi-Fi on and restarts the auto-off count (v11). v12.5: only opening a page and
     // actions (POST) count, and `busy` from the SSH helper. The page refreshes itself with GET /api/...: that doesn't
@@ -938,7 +1258,7 @@ static void h_handle(hconn_t* c) {
         return;
     }
     if (get && strcmp(path, "/api/wifi_test") == 0) {   // result of the setup Wi-Fi check (no password in it)
-        h_send(c, 200, "application/json", resp, wtest_json(resp, sizeof(resp)));
+        h_send(c, 200, "application/json", resp, c->usb ? ctest_json(resp, sizeof(resp)) : wtest_json(resp, sizeof(resp)));
         return;
     }
     if (get && strcmp(path, "/api/diag") == 0) {   // v11: status page
@@ -964,7 +1284,7 @@ static void h_handle(hconn_t* c) {
     }
     // In setup mode the network form works without the PIN (nothing to protect yet), the rest doesn't
     bool open_ok = ap_on && (strcmp(path, "/api/settings") == 0 || strcmp(path, "/api/wifi_test") == 0) && !settings.ssid[0];
-    if (!open_ok && !pin_ok(c->req)) {
+    if (!open_ok && !c->local && !pin_ok(c->req)) {
         h_send(c, 403, "text/plain", "PIN required", 12);
         return;
     }
@@ -1008,7 +1328,12 @@ static void h_handle(hconn_t* c) {
         char ss[33] = "", pw[64] = "";
         form_get(body, "ssid", ss, sizeof(ss));
         form_get(body, "pass", pw, sizeof(pw));
-        if (wtest_begin(ss, pw)) {
+        const char* err = "";
+        if (c->usb) {   // v12.6: without a name = the saved network
+            bool ok = ctest_begin(ss, pw, &err);
+            if (ok) h_send(c, 200, "application/json", resp, ctest_json(resp, sizeof(resp)));
+            else h_send(c, 409, "application/json", resp, snprintf(resp, sizeof(resp), "{\"ok\":false,\"msg\":\"%s\"}", err));
+        } else if (wtest_begin(ss, pw)) {
             printf("bc250: web: check Wi-Fi '%s'\n", ss);
             h_send(c, 200, "application/json", resp, wtest_json(resp, sizeof(resp)));
         } else {
@@ -1018,7 +1343,18 @@ static void h_handle(hconn_t* c) {
         return;
     }
     if (strcmp(path, "/api/networks/scan") == 0) {
-        if (!ap_on && sta_enabled) scan_start(to_ms_since_boot(get_absolute_time()));
+        if (!ap_on && sta_enabled && ct.st == CT_IDLE) scan_start(to_ms_since_boot(get_absolute_time()));
+        else if (!ap_on && !sta_enabled) scan_req = 1;
+        h_send(c, 200, "application/json", "{\"ok\":true}", 11);
+        return;
+    }
+    if (strcmp(path, "/api/wifi_test_done") == 0) {   // v12.6: SteamOS has tried to open the page: no need to stay connected
+        if (ct.st == CT_HOLD) ctest_end(true, "");
+        h_send(c, 200, "application/json", "{\"ok\":true}", 11);
+        return;
+    }
+    if (strcmp(path, "/api/prepare") == 0) {   // v12.6: the page's power button is being held: get Wi-Fi ready
+        net_prepare();
         h_send(c, 200, "application/json", "{\"ok\":true}", 11);
         return;
     }
@@ -1081,37 +1417,43 @@ static void h_handle(hconn_t* c) {
         return;
     }
     h_send(c, 404, "text/plain", "not found", 9);
+#undef ap_on
 }
 
-// ---- v12.2: the same data for the BC-250 over the USB log port (Decky plugin), see log.c. No PIN: it needs a program
-// running on the BC-250 itself, like the other log-port commands. Returns the length written to out.
-int net_usb_api(const char* cmd, char* out, int n) {
-    int k;
-    if (strcmp(cmd, "status") == 0) {
-        k = status_json(out, n);
-    } else if (strcmp(cmd, "settings") == 0) {
-        k = settings_json(out, n);
-    } else if (strncmp(cmd, "set ", 4) == 0) {   // key=value&..., as POST /api/settings
-        char m[200], js[220];
-        settings_apply(cmd + 4, m, sizeof(m));
-        json_str(js, sizeof(js), m);
-        k = snprintf(out, (size_t)n, "{\"ok\":true,\"msg\":%s}", js);
-    } else if (strcmp(cmd, "pair") == 0) {
-        app_request(NET_REQ_PAIR);
-        k = snprintf(out, (size_t)n, "{\"ok\":true}");
-    } else if (strcmp(cmd, "beep") == 0) {
-        bool ok = buzzer_usable() && settings.sound != SOUND_OFF;
-        if (ok) buzzer_play(SND_TEST);
-        k = snprintf(out, (size_t)n, "{\"ok\":%s}", ok ? "true" : "false");
-    } else if (strcmp(cmd, "wifi on") == 0 || strcmp(cmd, "wifi off") == 0) {
-        if (cmd[6] == 'n') net_wifi_request();
-        else net_wifi_off_now();
-        k = snprintf(out, (size_t)n, "{\"ok\":true}");
+// ---- v12.6: the page through SteamOS: the same requests and answers as over Wi-Fi, see net.h
+static hconn_t usb_hc;
+int net_usb_http(const char* cmd, char* out, int n, const uint8_t** ext, uint32_t* ext_len) {
+    char method[8] = "", path[48] = "", pin[20] = "";
+    int used = 0;
+    hconn_t* c = &usb_hc;
+    memset(c, 0, sizeof(*c));
+    c->usb = true;
+    *ext_len = 0;
+    if (sscanf(cmd, "%7s %47s %19s%n", method, path, pin, &used) == 3 &&
+        (strcmp(method, "GET") == 0 || strcmp(method, "POST") == 0)) {
+        const char* body = cmd + used;
+        if (*body == ' ') body++;
+        c->local = strcmp(pin, "*") == 0;
+        snprintf(c->req, sizeof(c->req), "%s %s HTTP/1.1\r\nX-PIN: %s\r\n\r\n%s", method, path, pin, body);
+        via_usb = true;
+        h_handle(c);
+        via_usb = false;
+        memset(c->req, 0, sizeof(c->req));
     } else {
-        k = snprintf(out, (size_t)n, "{\"ok\":false,\"msg\":\"unknown command\"}");
+        h_send(c, 404, "text/plain", "bad request", 11);
     }
-    return k < n ? k : n - 1;
+    if (c->out_left) {
+        *ext = c->out;
+        *ext_len = c->out_left;
+        log_copy_usb = c->out == (const uint8_t*)log_copy;
+        return snprintf(out, (size_t)n, "%d %lu %s\n", c->code, (unsigned long)c->out_left, c->type);
+    }
+    int k = snprintf(out, (size_t)n, "%d %d %s\n", c->code, c->blen, c->type ? c->type : "text/plain");
+    if (c->blen > n - k) c->blen = n - k;   // can't happen: resp is smaller than the log port's buffer
+    memcpy(out + k, c->body, (size_t)c->blen);
+    return k + c->blen;
 }
+void net_usb_http_done(void) { log_copy_usb = false; }
 
 // ---- v9: firmware upload. The page sends the .uf2 file as the raw body of POST /api/update.
 static void up_reply(hconn_t* c, int code, const char* m) {
@@ -1699,6 +2041,13 @@ void net_print_status(void) {
         int32_t rssi = 0;
         cyw43_wifi_get_rssi(&cyw43_state, &rssi);
         printf(", address %s, signal %ld dBm, web http://bc250.local", ip4addr_ntoa(netif_ip4_addr(sta_netif())), (long)rssi);
+    }
+    printf("\nbc250: net: phone page through SteamOS: %s%s", page_lost(now_ms_net()) ? "lost" : page_seen ? "yes, http://" : "no",
+           page_seen ? page_ip : "");
+    if (last_join[0]) printf("; last time the Pico joined: %s", last_join);
+    if (!FEATURE_HOME_ASSISTANT) {
+        printf("\nbc250: net: web pin %s\n", settings.pin[0] ? "set" : "off");
+        return;
     }
     printf("\nbc250: net: home assistant %s", !settings.mqtt_host[0] ? "off - no broker set (log port: mqtt HOST[:PORT] [USER|PASSWORD])"
                                          : !settings.ha_on ? "off (mqtt on = turn on)"
