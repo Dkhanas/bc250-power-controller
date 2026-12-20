@@ -61,6 +61,18 @@ MAX_BODY = 900      # the Pico's line buffer is 1200
 PATH_OK = re.compile(r"/[A-Za-z0-9_./-]{0,46}")
 
 
+def no_close_wait(fd):
+    """Closing the port must never wait for data the Pico doesn't take (a hung Pico held up the shutdown by ~50 s: the kernel
+    waits up to 30 s per close, and the process can't even be killed meanwhile). Needs root: udev does it when the port appears
+    (--port-nowait, see install.sh); here it is only a second try."""
+    TIOCGSERIAL, TIOCSSERIAL, CLOSING_WAIT, NONE = 0x541E, 0x541F, 40, 65535   # struct serial_struct, linux/serial.h
+    buf = bytearray(72)
+    fcntl.ioctl(fd, TIOCGSERIAL, buf)
+    if struct.unpack_from("H", buf, CLOSING_WAIT)[0] != NONE:
+        struct.pack_into("H", buf, CLOSING_WAIT, NONE)
+        fcntl.ioctl(fd, TIOCSSERIAL, buf)
+
+
 def say(*a):
     print(*a, flush=True)
 
@@ -101,6 +113,10 @@ class Pico:
 
     def _open(self):
         fd = os.open(PORT, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+        try:
+            no_close_wait(fd)
+        except OSError:
+            pass   # not root (udev did it), or not a real USB port
         try:
             tty.setraw(fd)
             termios.tcflush(fd, termios.TCIFLUSH)
@@ -760,9 +776,11 @@ class App:
             return
         say("shutting down: handing the page over to the Pico")
         end = time.monotonic() + HANDOVER_S
-        said = False
+        said, silent = False, 0
         while time.monotonic() < end:
             said = said or self.pico.line("page bye")
+            if silent >= 3:   # the Pico hangs: writing more only fills the port, the console must shut down now
+                return say("the Pico doesn't answer")
             try:
                 w = self.pico.json("GET", "/api/status", tries=1, timeout=1)["wifi"]
                 if w["up"]:
@@ -771,7 +789,10 @@ class App:
                     return
                 if w["mode"] == 3 or not w["ssid"]:
                     return   # Wi-Fi "Off" or never set up: nobody to hand it to
-            except (NoAnswer, ValueError, KeyError):
+                silent = 0
+            except NoAnswer:
+                silent += 1
+            except (ValueError, KeyError):
                 pass
             time.sleep(0.4)
         say("the Pico wasn't on the Wi-Fi in time")
@@ -981,6 +1002,16 @@ class Local(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
 
 
 def main():
+    if sys.argv[1:2] == ["--port-nowait"]:   # from the udev rule, as root, when /dev/bc250 appears
+        try:
+            fd = os.open(sys.argv[2], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
+            try:
+                no_close_wait(fd)
+            finally:
+                os.close(fd)
+        except (OSError, IndexError) as e:
+            print("bc250: port setting:", e, file=sys.stderr)
+        return 0
     app = Handler.app = App()
     done = threading.Event()
     for s in (signal.SIGTERM, signal.SIGINT):

@@ -450,7 +450,7 @@ PYEOF
 # BC-250 power controller (Pico) log port. Installed by steamos/install.sh.
 # Matched by the port's own name, not the USB IDs: with a controller connected (firmware v12.1+) the Pico has that
 # controller's IDs. ModemManager must not send modem commands to it.
-SUBSYSTEM=="tty", ATTRS{interface}=="BC-250 Power Controller log", SYMLINK+="bc250", OWNER="$USER_NAME", MODE="0660", ENV{ID_MM_PORT_IGNORE}="1"
+SUBSYSTEM=="tty", ATTRS{interface}=="BC-250 Power Controller log", SYMLINK+="bc250", OWNER="$USER_NAME", MODE="0660", ENV{ID_MM_PORT_IGNORE}="1", RUN+="/usr/bin/python3 $D/bc250-page.py --port-nowait \$devnode"
 EOF
 
     # 3. bc250 command

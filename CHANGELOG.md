@@ -53,6 +53,7 @@ hardware yet.
 - **The phone page now also works while the console is on.** SteamOS shows it and talks to the Pico over USB; the Pico's Wi-Fi
   stays off, so it doesn't disturb the controllers. An open page moves between the two by itself.
 - The Pico's Wi-Fi comes on before the console goes off, so the page goes on. A shutdown can take up to 10 s longer.
+- A Pico that doesn't answer no longer holds up the console's shutdown (before: up to a minute).
 - **Frozen console:** after about 20 s the Pico takes the page over and you can force it off from the phone.
 - **Less controller lag:** the Pico stopped for ~3 ms for every log line, and Bluetooth devices nearby made it write several a
   second. It also searches less while a controller is connected, and asks an Xbox controller for a faster link if it is slow.
