@@ -90,10 +90,12 @@ ok()   { [ -z "$DETAILS" ] || printf '  \033[32m✓\033[0m %s\n' "$*"; }
 info() { [ -z "$DETAILS" ] || printf '  - %s\n' "$*"; }
 bad()  { printf '  \033[31m✗\033[0m %s\n' "$*"; PROBLEMS=$((PROBLEMS + 1)); }
 todo() { printf '  \033[33m→\033[0m %s\n' "$*"; }
+STEPS=5; STEP=0
+step() { STEP=$((STEP + 1)); printf '\033[1m[%d/%d]\033[0m %s\n' "$STEP" "$STEPS" "$*"; }   # installing: what is happening now
 
 # ------------------------------------------------------------------ check
 do_check() {
-    local pico="" have want _
+    local pico="" have want _ i=0
     [ -z "$DETAILS" ] || echo "BC-250 power controller - console side ($OS_NAME):"
     if [ "$(systemctl is-enabled sleep.target 2>/dev/null || true)" = masked ]; then ok "sleep masked"
     else bad "sleep not masked (the power key could put the board to sleep, and sleep froze it)"; fi
@@ -118,11 +120,14 @@ do_check() {
     if ! systemctl is-active --quiet bc250-page; then
         bad "phone page service not running (journalctl -u bc250-page -n 20)"
     else
-        for _ in {1..10}; do   # it needs a few seconds after a start
+        for i in {1..10}; do   # it needs a few seconds after a start
             pico="$(curl -s -m 8 --unix-socket "$PAGE_SOCK" http://bc250/api/status 2>/dev/null || true)"
             case "$pico" in *'"hosts"'*|*isn*|*newer*) break ;; esac
+            if [ "$i" = 2 ]; then printf '  waiting for the Pico '; fi
+            if [ "$i" -ge 2 ]; then printf '.'; fi
             sleep 1
         done
+        if [ "$i" -ge 2 ]; then echo; fi
         case "$pico" in
             *'"hosts"'*)
                 ok "the Pico answers, phone page at http://bc250.local"
@@ -403,6 +408,7 @@ EOF
 # ------------------------------------------------------------------ install
 do_install() {
     mkdir -p "$D" "$(dirname "$LOGIND_CONF")" "$(dirname "$UDEV_RULE")" "$(dirname "$UNIT")"
+    step "Writing the files ..."
 
     # 1. case button / auto-off = full shutdown
     systemctl mask $SLEEP_TARGETS >/dev/null 2>&1 || true
@@ -1096,10 +1102,12 @@ RestartSec=10
 [Install]
 WantedBy=multi-user.target
 EOF
+    step "Phone page and updates ..."
     if is_steamos; then steamos_startup; fi   # 6.
     install_page      # 8.
     install_updates   # 9.
 
+    step "Starting the services (a few seconds) ..."
     systemctl daemon-reload
     systemctl enable bc250-busy bc250-powerkey bc250-monitor bc250-page bc250-wifi.socket bc250-update.socket >/dev/null 2>&1 || true
     systemctl start bc250-update.socket || true   # not restarted: this may be running from it
@@ -1108,8 +1116,10 @@ EOF
     udevadm control --reload 2>/dev/null || true
     udevadm trigger --subsystem-match=tty 2>/dev/null || true
     systemctl restart bc250-wifi.socket bc250-page || true   # after the udev rule: /dev/bc250 must belong to the user
+    step "Updating the Decky panel (Game Mode may reload) ..."
     install_plugin   # 7.
     sleep 1
+    step "Checking everything (up to 15 seconds) ..."
     do_check
 }
 
