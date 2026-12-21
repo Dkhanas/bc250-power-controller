@@ -29,7 +29,7 @@ pico_sdk_init()
 #   between the two firmware slots (A/B, see partition_table.json). The bootrom only knows MAJOR and MINOR (16 bit),
 #   so the image gets MINOR = MINOR * 100 + PATCH (1.2.3 -> 1, 203): newer still always compares higher.
 set(BC250_FW_MAJOR 1)
-set(BC250_FW_MINOR 0)
+set(BC250_FW_MINOR 1)
 set(BC250_FW_PATCH 0)
 if(BC250_FW_PATCH GREATER 99 OR BC250_FW_MINOR GREATER 654)
     message(FATAL_ERROR "BC250_FW_PATCH must be 0-99 and BC250_FW_MINOR 0-654")

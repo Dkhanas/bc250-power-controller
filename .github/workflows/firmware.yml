@@ -73,7 +73,7 @@ jobs:
             echo "Newest build of the dev branch (${GITHUB_SHA::7}). For testing: may have bugs. Consoles set to Testing in the Decky panel get it."
             echo
             echo "### New since the last release"
-            awk '/^## Next version/ {p=1; next} /^## |^---/ {p=0} p' CHANGELOG.md
+            awk '/^## Next version/ {p=1; next} /^## |^---/ {p=0} p' CHANGELOG.md | grep . || echo "Nothing yet."
           } > notes.md
           gh release delete dev-build --yes --cleanup-tag 2>/dev/null || true
           gh release create dev-build "bc250_power_${V}.uf2" steamos/BC-250-Setup.desktop steamos-hash.txt --prerelease \

@@ -3,7 +3,7 @@
 Each GitHub Release shows the section of the same name below. How to flash: [`firmware/README.md`](firmware/README.md#flash-it).
 Paired controllers and settings survive an update.
 
-## Next version (on dev)
+## v1.1.0 — 2026-12-21
 - **Decky: everything about updates in one place**, at the bottom of the panel: what's installed, the Update or Check for updates
   button, and *Get*: Stable versions or Test versions (dev branch). More space between the blocks.
 - Decky: the front and back fan always show, also while they stand still.
