@@ -33,7 +33,7 @@ interface Settings {
 interface Temps { gpu: number | null; cpu: number | null; watt: number | null; front: number | null; back: number | null }
 // step: "" = nothing to do, busy (phase 0-3, see PHASES), ready = the Pico finishes at the next shutdown, done, error; text in words
 interface Update { version: string; latest: string; available: boolean; step: string; text: string; percent: number | null; phase: number | null;
-  channel?: string; source?: string }
+  channel?: string; source?: string; console?: string; pico?: string; console_part?: boolean; pico_part?: boolean }
 interface Fan { name: string; rpm: number }
 interface State { fans?: Fan[]; update?: Update | null; error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
 
@@ -220,9 +220,10 @@ function UpdateScreen({ u }: { u: Update }) {
             <div style={{ width: percent + "%", height: "100%", borderRadius: 4, background: "#1a9fff", transition: "width 2s linear" }} />
           </div>
           <div style={{ textAlign: "left", margin: "0 auto", width: "fit-content" }}>
-            {PHASES.map((name, i) => <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 }}>
+            {PHASES.map((name, i) => ({ name, i })).filter(({ i }) => !(i === 1 && u.console_part === false) && !(i >= 2 && u.pico_part === false))
+              .map(({ name, i }, n) => <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 }}>
               <span style={{ width: 20, height: 20, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11,
-                background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" }}>{i < phase ? <FaCheck /> : i + 1}</span>
+                background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" }}>{i < phase ? <FaCheck /> : n + 1}</span>
               <span style={{ fontWeight: i === phase ? 700 : 400 }}>{name}</span>
             </div>)}
           </div>
@@ -265,8 +266,11 @@ function UpdateSection({ u }: { u: Update }) {
   const ready = u.step === "ready" || u.step === "done";
   const label = busy ? "Updating…" : u.step === "ready" ? "Almost done" : u.available ? `${u.latest} is available` : error ? "Didn't work"
     : u.step === "done" ? "Everything is up to date" : "Up to date";
-  const text = busy ? u.text || "One moment…" : error || (u.available ? "About 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first."
-    : u.text || (said?.ok ? said.text : `${u.version || "?"} · ${u.channel === "dev" ? "Testing" : "Stable"}`));
+  // what the update touches: only the Pico stops the controllers
+  const parts = u.pico_part === false ? "Console only, about a minute. The controllers keep working; this panel reloads."
+    : u.console_part === false ? "Pico only. Near the end your controllers stop for about 20 seconds, so save your game first."
+    : "Console and Pico, about 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first.";
+  const text = busy ? u.text || "One moment…" : error || (u.available ? parts : u.text || (said?.ok ? said.text : ""));
   return (
     <PanelSection title="Update">
       <PanelSectionRow>
@@ -464,7 +468,7 @@ function Content() {
       {s.update && <><Gap /><UpdateSection u={s.update} /></>}
       <PanelSection>
         <PanelSectionRow><div style={{ textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" }}>
-          Pico {st.version}</div></PanelSectionRow>
+          {s.update?.console ? `Console ${s.update.console} · ` : ""}Pico {st.version}</div></PanelSectionRow>
       </PanelSection>
     </>
   );

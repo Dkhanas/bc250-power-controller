@@ -25,8 +25,11 @@ free slot and the Pico restarts into it, the console stays on (controllers stop 
 goes back by itself. Going back to the previous firmware on the phone page stays: the same version isn't sent again.
 
 **Testing:** Decky panel → *Update* → *Get* → *Test versions (dev branch)*. Then the Update button follows the newest test build of the `dev` branch
-(`v1.0.1.dev-a1b2c3d` ...: the version and the commit), which GitHub makes from every push there. Every new test build goes to the Pico once. Back to *Stable*: the next
-release replaces it.
+(`v1.0.1.dev-a1b2c3d` ...: the version and the last commit that changed the firmware), which GitHub makes from every push there.
+
+An update only touches what changed: the Pico only gets a different firmware, and the console part (services, Decky panel) is only
+installed again when something in `steamos/` changed (GitHub publishes a fingerprint of `steamos/`, `steamos-hash.txt`, with every
+build). The panel says before which part an update touches, and shows both versions at the bottom. Back to *Stable*: the next release replaces it.
 
 `install.sh` from a clone (`git pull`) installs the console part only; the Pico's firmware isn't in git any more.
 

@@ -50,6 +50,7 @@ LATEST_URL = os.environ.get("BC250_LATEST_URL", "https://github.com/Dkhanas/bc25
 DEV_URL = os.environ.get("BC250_DEV_URL", "https://api.github.com/repos/Dkhanas/bc250-power-controller/git/ref/tags/dev-build")
 DEV_REL_URL = os.environ.get("BC250_DEV_REL_URL", "https://api.github.com/repos/Dkhanas/bc250-power-controller/releases/tags/dev-build")
 CHANNEL = os.path.join(os.environ.get("STATE_DIRECTORY", "/tmp"), "channel")   # "dev" = updates from the dev branch (testing)
+STEAMOS_HASH = os.environ.get("BC250_STEAMOS_HASH", "/etc/bc250/steamos-hash")   # from install.sh: fingerprint of the console part
 SOURCE = os.environ.get("BC250_SOURCE_FILE", "/etc/bc250/source")   # from install.sh: the commit (or release) installed
 LOOK_S = 6 * 3600   # for a newer release
 NAME = "bc250.local"
@@ -399,6 +400,7 @@ class Updates:
         self.latest = ""
         self.started = time.monotonic()
         self.latest_sha = ""     # Testing: commit of the newest test build
+        self.latest_hash = ""    # fingerprint of its console part
         self.step = ""           # "send" = firmware on its way to the Pico (percent), "restart" = the Pico starts it
         self.percent = 0
         self.restart_at = self.finished = 0
@@ -421,20 +423,35 @@ class Updates:
         self.look()
         return True
 
+    @staticmethod
+    def fetch(url, api=False):
+        h = {"User-Agent": "bc250"}
+        if api:
+            h["Accept"] = "application/vnd.github+json"
+        with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=15) as r:
+            return json.loads(r.read()) if api else r.read(200).decode("ascii", "replace").strip()
+
     def look(self):
+        """What GitHub has: self.latest (firmware version), self.latest_sha (Testing: its commit), self.latest_hash (fingerprint of
+        its console part, "" = not known)."""
         try:
+            hash_url = ""
             if self.channel() == "dev":   # newest test build (GitHub builds every push to dev): its version and commit
-                def get(url):
-                    req = urllib.request.Request(url, headers={"User-Agent": "bc250", "Accept": "application/vnd.github+json"})
-                    with urllib.request.urlopen(req, timeout=15) as r:
-                        return json.loads(r.read())
-                sha = get(DEV_URL)["object"]["sha"][:7]
-                names = [a["name"] for a in get(DEV_REL_URL).get("assets", [])]
+                sha = self.fetch(DEV_URL, True)["object"]["sha"][:7]
+                assets = self.fetch(DEV_REL_URL, True).get("assets", [])
+                names = [a["name"] for a in assets]
                 ver = next((n[len("bc250_power_"):-4] for n in names if n.startswith("bc250_power_v") and n.endswith(".uf2")), "")
+                hash_url = next((a.get("browser_download_url", "") for a in assets if a["name"] == "steamos-hash.txt"), "")
                 self.latest, self.latest_sha = ver or "test build " + sha, sha
             else:
                 with urllib.request.urlopen(LATEST_URL, timeout=15) as r:   # leads to .../releases/tag/vX.Y.Z
                     self.latest = r.geturl().rsplit("/", 1)[-1]
+                hash_url = LATEST_URL.rsplit("/", 1)[0] + "/download/" + self.latest + "/steamos-hash.txt"
+            try:
+                h = self.fetch(hash_url) if hash_url else ""
+                self.latest_hash = h if re.fullmatch(r"[0-9a-f]{64}", h) else ""
+            except OSError:
+                self.latest_hash = ""   # older releases don't have it
             return True
         except (OSError, ValueError, KeyError):
             return False   # no internet: next time
@@ -497,9 +514,10 @@ class Updates:
         wanted, has = numbers(st["version"]), numbers(status.get("version"))
         if not wanted or not has or st["done"]:
             return
-        # Testing (dev): every new file goes to the Pico once (then it is "sent"), whatever its number says.
+        # Testing (dev): a different firmware goes to the Pico once (then it is "sent"), whatever its number says. A test build
+        # is named after the last commit that changed the firmware, so a console-only change leaves the Pico alone.
         # Stable: only a higher version, so "go back" on the phone page stays.
-        need = not st.get("sent") if self.channel() == "dev" else has < wanted
+        need = (status.get("version") != st["version"] and not st.get("sent")) if self.channel() == "dev" else has < wanted
         if not need:
             st["done"] = True
             self.failed = ""
@@ -638,7 +656,7 @@ class Updates:
         # between install.sh and the Pico's turn (this service restarts in between): still the same update
         old = numbers(status.get("version")) < numbers(have) if status.get("version") else now - self.started < 12
         if self.channel() == "dev" and status.get("version"):
-            old = not st.get("sent")   # Testing: every new file goes to the Pico, whatever its number
+            old = status.get("version") != st["version"] and not st.get("sent")   # Testing: a different firmware, whatever its number
         waiting = (self.fresh() and old and not st["done"] and st["tries"] < 2 and not self.failed
                    and status.get("state", "RUNNING") == "RUNNING")
         try:
@@ -667,13 +685,26 @@ class Updates:
             out.update(step="error", text=self.failed)
         elif waiting:
             busy(2, 35, "One moment.")
-        elif done_now or (self.finished and now - self.finished < DONE_S):
+        elif self.finished and now - self.finished < DONE_S:
             out.update(step="done", text="Press your controller's middle button if it doesn't react.")
+        elif done_now:
+            out.update(step="done")   # the Pico's firmware didn't change: it wasn't touched
         if self.channel() == "dev":
             newer = bool(self.latest_sha) and self.latest_sha != read(SOURCE)[:7]
         else:
             newer = numbers(self.latest) > numbers(have) > ()
         out["channel"], out["source"] = self.channel(), read(SOURCE)[:7]
+        # which parts the update touches. The console part: its fingerprint differs (not known: count it in). The Pico: another
+        # firmware than it runs.
+        pico_now = status.get("version") or have
+        out["console_part"] = not self.latest_hash or self.latest_hash != read(STEAMOS_HASH)
+        out["pico_part"] = self.latest != pico_now if self.channel() == "dev" else numbers(self.latest) > numbers(pico_now)
+        if newer and not out["console_part"] and not out["pico_part"]:
+            newer = False   # e.g. only the notes changed: nothing to install
+        src = read(SOURCE)
+        out["console"] = src if re.fullmatch(r"v[0-9.]+", src) else "dev-" + src[:7] if src else ""
+        if self.channel() == "dev" and newer and not out["pico_part"]:
+            out["latest"] = "A console update"   # same firmware, only the console part changed
         if newer and out["step"] == "done":
             out.update(step="", text="")
         out["available"] = doing.startswith("error") or (out["step"] in ("", "error") and newer)

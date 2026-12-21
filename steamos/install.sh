@@ -42,6 +42,13 @@
 #      /etc/bc250/bc250-update.sh + /etc/systemd/system/bc250-update.socket, bc250-update@.service
 set -e
 ACTION="${1:-install}"
+# --hash: a fingerprint of this steamos folder. The updater compares it with the installed one and skips the console part when
+# nothing in it changed (only the Pico's firmware).
+if [ "$ACTION" = --hash ]; then
+    cd "$(dirname "$0")" && find . -type f ! -path '*/node_modules/*' ! -path '*/__pycache__/*' -print0 | LC_ALL=C sort -z |
+        xargs -0 sha256sum | sha256sum | cut -c1-64
+    exit
+fi
 [ "$(id -u)" = 0 ] || { echo "Run it with sudo."; exit 1; }
 command -v systemctl >/dev/null && [ -d /run/systemd/system ] || { echo "This needs a distro with systemd."; exit 1; }
 USER_NAME="${SUDO_USER:-root}"
@@ -192,7 +199,7 @@ do_remove() {
     rm -f "$GOV_DROPIN"; rmdir "$GOV_DROPIN_DIR" 2>/dev/null || true
     firewall_close
     rm -f "$PAGE_UNIT" "$WIFI_SOCKET_UNIT" "$WIFI_READ_UNIT" "$D/bc250-page.py" "$D/bc250-wifi-read.py"
-    rm -f "$UPDATE_SOCKET_UNIT" "$UPDATE_UNIT" "$D/bc250-update.sh" "$D/firmware.uf2" "$D/version" "$D/source"
+    rm -f "$UPDATE_SOCKET_UNIT" "$UPDATE_UNIT" "$D/bc250-update.sh" "$D/firmware.uf2" "$D/version" "$D/source" "$D/steamos-hash"
     rm -rf /var/lib/bc250-page
     rm -f "$UNIT" "$PK_UNIT" "$MON_UNIT" "$LOGIND_CONF" "$UDEV_RULE" \
           "$D/bc250" "$D/bc250-busy.sh" "$D/powerkey.py" "$D/bc250-monitor.py" "$D/install.sh"
@@ -1122,6 +1129,7 @@ EOF
     step "Updating the Decky panel (Game Mode may reload) ..."
     install_plugin   # 7.
     sleep 1
+    bash "$HERE/install.sh" --hash > "$D/steamos-hash" 2>/dev/null || rm -f "$D/steamos-hash"   # for the updater
     step "Checking everything (up to 15 seconds) ..."
     do_check
 }

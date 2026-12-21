@@ -37,6 +37,17 @@ curl -fsSL -m 600 "$REPO/archive/$ref.tar.gz" | tar xz -C "$dir" --strip-compone
 # the Pico's firmware is built by GitHub and comes with the release, not in the source (install.sh takes it from firmware/release)
 mkdir -p "$dir/firmware/release"
 curl -fsSL -m 300 -o "$dir/firmware/release/$fw" "$REPO/releases/download/$tag/$fw" || fail "The download broke off. Try again."
-tell "Installing…"
-bash "$dir/steamos/install.sh" </dev/null 9>&- || fail "The installation failed. Run BC-250 Setup in Desktop Mode."
+# the console part only when it changed (install.sh restarts services and the Decky plugin); the Pico's firmware always goes to
+# /etc/bc250 - the bc250-page service sends it only if it is a different one
+D="${BC250_ETC:-/etc/bc250}"
+if [ "$(bash "$dir/steamos/install.sh" --hash)" = "$(cat "$D/steamos-hash" 2>/dev/null)" ] && [ -f "$D/version" ]; then
+    tell "Installing…"
+    install -m 644 "$dir/firmware/release/$fw" "$D/firmware.uf2.new" && mv "$D/firmware.uf2.new" "$D/firmware.uf2" &&
+        basename "$fw" .uf2 | sed 's/^bc250_power_//' > "$D/version" && echo "$BC250_SOURCE" > "$D/source" ||
+        fail "The installation failed. Run BC-250 Setup in Desktop Mode."
+    chmod 644 "$D/version" "$D/source"
+else
+    tell "Installing…"
+    bash "$dir/steamos/install.sh" </dev/null 9>&- || fail "The installation failed. Run BC-250 Setup in Desktop Mode."
+fi
 tell "done"

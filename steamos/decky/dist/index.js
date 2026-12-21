@@ -323,9 +323,10 @@ function UpdateScreen({ u }) {
                     " %"),
                 window.SP_REACT.createElement("div", { style: { height: 8, borderRadius: 4, background: "rgba(255,255,255,.15)", margin: "14px 0", overflow: "hidden" } },
                     window.SP_REACT.createElement("div", { style: { width: percent + "%", height: "100%", borderRadius: 4, background: "#1a9fff", transition: "width 2s linear" } })),
-                window.SP_REACT.createElement("div", { style: { textAlign: "left", margin: "0 auto", width: "fit-content" } }, PHASES.map((name, i) => window.SP_REACT.createElement("div", { key: name, style: { display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 } },
+                window.SP_REACT.createElement("div", { style: { textAlign: "left", margin: "0 auto", width: "fit-content" } }, PHASES.map((name, i) => ({ name, i })).filter(({ i }) => !(i === 1 && u.console_part === false) && !(i >= 2 && u.pico_part === false))
+                    .map(({ name, i }, n) => window.SP_REACT.createElement("div", { key: name, style: { display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 } },
                     window.SP_REACT.createElement("span", { style: { width: 20, height: 20, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11,
-                            background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" } }, i < phase ? window.SP_REACT.createElement(FaCheck, null) : i + 1),
+                            background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" } }, i < phase ? window.SP_REACT.createElement(FaCheck, null) : n + 1),
                     window.SP_REACT.createElement("span", { style: { fontWeight: i === phase ? 700 : 400 } }, name)))),
                 phase >= 2 && window.SP_REACT.createElement("div", { style: { fontSize: 13, lineHeight: 1.4, marginTop: 12, color: phase === 3 ? YELLOW : MUTED } }, u.text),
                 window.SP_REACT.createElement("div", { style: { fontSize: 13, color: MUTED, marginTop: 8 } }, "Don't turn the console off.")))));
@@ -370,8 +371,11 @@ function UpdateSection({ u }) {
     const ready = u.step === "ready" || u.step === "done";
     const label = busy ? "Updating…" : u.step === "ready" ? "Almost done" : u.available ? `${u.latest} is available` : error ? "Didn't work"
         : u.step === "done" ? "Everything is up to date" : "Up to date";
-    const text = busy ? u.text || "One moment…" : error || (u.available ? "About 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first."
-        : u.text || (said?.ok ? said.text : `${u.version || "?"} · ${u.channel === "dev" ? "Testing" : "Stable"}`));
+    // what the update touches: only the Pico stops the controllers
+    const parts = u.pico_part === false ? "Console only, about a minute. The controllers keep working; this panel reloads."
+        : u.console_part === false ? "Pico only. Near the end your controllers stop for about 20 seconds, so save your game first."
+            : "Console and Pico, about 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first.";
+    const text = busy ? u.text || "One moment…" : error || (u.available ? parts : u.text || (said?.ok ? said.text : ""));
     return (window.SP_REACT.createElement(DFL.PanelSection, { title: "Update" },
         window.SP_REACT.createElement(DFL.PanelSectionRow, null,
             window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: error ? RED : u.available ? "#1a9fff" : ready || !u.step ? GREEN : "#1a9fff" }, u.available || busy ? window.SP_REACT.createElement(FaDownload, null) : window.SP_REACT.createElement(FaCheck, null)), label: label, description: text })),
@@ -558,6 +562,7 @@ function Content() {
         window.SP_REACT.createElement(DFL.PanelSection, null,
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement("div", { style: { textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" } },
+                    s.update?.console ? `Console ${s.update.console} · ` : "",
                     "Pico ",
                     st.version)))));
 }
