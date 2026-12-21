@@ -24,9 +24,13 @@ The last line says if everything works, or what to do.
 free slot and the Pico restarts into it, the console stays on (controllers stop for about 20 s). If the new firmware doesn't run, the Pico
 goes back by itself. Going back to the previous firmware on the phone page stays: the same version isn't sent again.
 
-**Testing:** Decky panel → *Updates* → *Testing (dev branch)*. Then the Update button follows the newest test build of the `dev` branch
-(`v1.0.1-dev` ...), which GitHub makes from every push there. Every new test build goes to the Pico once. Back to *Stable*: the next
-release replaces it.
+**Testing:** Decky panel → *Update* → *Get* → *Test versions (dev branch)*. Then the Update button follows the newest test build of the `dev` branch
+(`v1.0.1.dev-a1b2c3d` ...: the version and the last commit that changed the firmware), which GitHub makes from every push there.
+
+An update only touches what changed: the Pico only gets a different firmware, and the console part (services, Decky panel) is only
+installed again when something in `steamos/` changed (GitHub publishes a fingerprint of `steamos/`, `steamos-hash.txt`, with every
+build). The panel says before which part an update touches, and shows both versions at the bottom. With both, the Pico goes first:
+installing the console part reloads the Decky panel. Back to *Stable*: the next release replaces it.
 
 `install.sh` from a clone (`git pull`) installs the console part only; the Pico's firmware isn't in git any more.
 
@@ -123,7 +127,8 @@ used", sounds and the Pico's Wi-Fi. It asks the `bc250-page` service, which talk
 Wi-Fi**. **Choose another Wi-Fi** shows a list: pick one, type its password. A network is saved only if it works. If the Pico's Wi-Fi
 doesn't work, a message on the TV says so once after a start.
 
-**Update:** appears when there is a new version (the console looks every 6 hours and at every start; **Check for updates** at the bottom of the panel looks now). The panel then shows the steps (download, console, Pico, Pico restarts). The console
+**Update** (bottom of the panel): shows what's installed, and **Update** when there is a new version (the console looks every 6 hours and at
+every start; **Check for updates** in the same place looks now). *Get* picks Stable or Test versions. While it runs the panel shows the steps (download, console, Pico, Pico restarts). The console
 stays on; the controllers stop for about 20 seconds at the last step, then press their middle button.
 
 **If the Pico hangs** while the console is on, it restarts by itself; a message on the TV says the controllers stopped, and when to

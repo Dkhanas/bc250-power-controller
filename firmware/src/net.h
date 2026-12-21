@@ -1,4 +1,4 @@
-// Wi-Fi: web page at http://bc250.local and Home Assistant over MQTT (auto-discovery).
+// Wi-Fi: web page at http://bc250.local.
 // Settings come from settings.h (set once over the log port). Everything here runs with the
 // async_context lock held (main loop) or inside lwIP callbacks (which hold it too).
 #pragma once
@@ -42,9 +42,7 @@ void app_note_use(void);   // the console counts as "used" now (web page used, `
 
 void app_note_ready(void); // `ready` from the BC-250: network and SSH are up
 
-void net_init(void);              // once, after settings_load()
 void net_task(uint32_t now_ms);   // main loop, lock held
-void net_notify_change(void);     // something changed: publish the state soon
 void net_radio_was_reset(void);   // the CYW43 chip was reset (Bluetooth repair): rejoin Wi-Fi
 // a page request from SteamOS over the log port: "METHOD PATH PIN BODY" (PIN: "-" = none, "*" = a program on the
 // console itself, not asked for it). Writes "CODE LENGTH TYPE\n" + body to out; a large body (file, log) is not copied:

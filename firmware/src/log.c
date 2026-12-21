@@ -305,8 +305,8 @@ static uint32_t pos;   // next byte of the ring to send
 
 static void help(void) {
     printf("bc250: log commands: s = status, p = open pairing window, r = restart Bluetooth now (test), c = clear log, h = help\n");
-    printf("bc250: settings: wifi NETWORK|PASSWORD, wifi off, mqtt HOST[:PORT] [USER|PASSWORD], mqtt off, pin 1234, pin off, autooff MINUTES, autooff off, busy, net\n");
-    printf("bc250: also: mqtt on|off (Home Assistant), sound loud|medium|quiet|off, beep (test), buzzer (check again), buzzer on|auto\n");
+    printf("bc250: settings: wifi NETWORK|PASSWORD, wifi off, pin 1234, pin off, autooff MINUTES, autooff off, busy, net\n");
+    printf("bc250: also: sound loud|medium|quiet|off, beep (test), buzzer (check again), buzzer on|auto\n");
 }
 
 void log_task(void) {
@@ -321,7 +321,7 @@ void log_task(void) {
     }
     was_connected = conn;
 
-    // commands: one per line ("s", "p", ... or "wifi ...", "mqtt ...", "pin ...", "net")
+    // commands: one per line ("s", "p", ... or "wifi ...", "pin ...", "net")
     // read them even when no one holds the port open (DTR low), so a one-shot
     // `echo r | sudo tee /dev/ttyACM0` works without `cat` running; the answers go to the log.
     static char line[1200];   // was 160 (page requests)

@@ -29,14 +29,14 @@ pico_sdk_init()
 #   between the two firmware slots (A/B, see partition_table.json). The bootrom only knows MAJOR and MINOR (16 bit),
 #   so the image gets MINOR = MINOR * 100 + PATCH (1.2.3 -> 1, 203): newer still always compares higher.
 set(BC250_FW_MAJOR 1)
-set(BC250_FW_MINOR 0)
+set(BC250_FW_MINOR 1)
 set(BC250_FW_PATCH 0)
 if(BC250_FW_PATCH GREATER 99 OR BC250_FW_MINOR GREATER 654)
     message(FATAL_ERROR "BC250_FW_PATCH must be 0-99 and BC250_FW_MINOR 0-654")
 endif()
 math(EXPR BC250_FW_IMAGE_MINOR "${BC250_FW_MINOR} * 100 + ${BC250_FW_PATCH}")
-# Test builds from the dev branch get "-dev" (v1.0.1-dev; GitHub sets it, or BC250_FW_SUFFIX=-dev bash firmware/build.sh): shown
-# everywhere, and a release of the same number counts as newer. The bootrom's image version is the same as without it.
+# Test builds from the dev branch get ".dev-" and the commit (v1.0.1.dev-a1b2c3d; GitHub sets it): shown everywhere, and a release of
+# the same number counts as newer. The bootrom's image version is the same as without it.
 if(NOT DEFINED BC250_FW_SUFFIX)
     set(BC250_FW_SUFFIX "")
 endif()
@@ -63,7 +63,7 @@ set(BC250_SOURCES
 # web pages (firmware/web/) are embedded into the firmware as web_assets.h
 set(WEB_DIR ${CMAKE_CURRENT_SOURCE_DIR}/web)
 set(WEB_FILES index.html setup.html settings.html settings-wifi.html settings-power.html settings-pin.html
-    settings-ha.html settings-sound.html settings-firmware.html settings-status.html settings-log.html style.css app.js manifest.webmanifest icon.png)
+    settings-sound.html settings-firmware.html settings-status.html settings-log.html style.css app.js manifest.webmanifest icon.png)
 list(TRANSFORM WEB_FILES PREPEND ${WEB_DIR}/ OUTPUT_VARIABLE WEB_DEPS)
 set(WEB_HDR ${CMAKE_CURRENT_BINARY_DIR}/generated/web_assets.h)
 add_custom_command(OUTPUT ${WEB_HDR}
@@ -110,8 +110,7 @@ foreach(prop LINK_LIBRARIES INTERFACE_LINK_LIBRARIES)
     endif()
 endforeach()
 
-# one firmware file for everyone (bc250_power.uf2). Home Assistant (MQTT) is built in and switched on in
-# Settings.
+# one firmware file for everyone (bc250_power.uf2)
 function(bc250_firmware name)
     add_executable(${name} ${BC250_SOURCES} ${WEB_HDR} ${PT_HDR})
     add_dependencies(${name} bc250_web bc250_partition_table)
@@ -129,7 +128,6 @@ function(bc250_firmware name)
         boot_uf2_headers
         pico_cyw43_arch_lwip_threadsafe_background
         pico_lwip_mdns
-        pico_lwip_mqtt
         pico_btstack_classic
         pico_btstack_cyw43
         tinyusb_device

@@ -106,7 +106,7 @@ your phone to the Wi-Fi `BC250-setup`, and pick your network.
 
 | | Version | Date |
 |---|---|---|
-| Firmware | v1.0.0 | 2026-12-21 |
+| Firmware | v1.1.0 | 2026-12-21 |
 | Board | v1 | 2026-12-21 |
 | Perfboard map | v16 (ATX header mirrored – wire it by wire colour) | 2026-10-18 |
 

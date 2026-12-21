@@ -80,8 +80,9 @@ _fans_seen = set()   # fans that have spun since the plugin started: a fan stopp
 
 
 def fans():
-    """Every fan the board reports, read live: [{"name": "Front", "rpm": 1480}, ...]. Headers with nothing plugged in read 0 and stay
-    hidden, so a third fan simply shows up once it is connected."""
+    """Every fan the board reports, read live: [{"name": "Front", "rpm": 1480}, ...]. The front and back fan always show, also while
+    they stand still (0 rpm). Other headers read 0 with nothing plugged in, so they show once their fan has spun: a third fan simply
+    shows up once it is connected."""
     out = []
     for path in sorted(glob.glob(os.path.join(HWMON, "hwmon*", "fan*_input"))):
         try:
@@ -96,7 +97,7 @@ def fans():
                 label = f.read().strip()
         except OSError:
             label = os.path.basename(path).split("_")[0].replace("fan", "Fan ")
-        if rpm > 0:
+        if rpm > 0 or label in FAN_NAMES:
             _fans_seen.add(path)
         if path in _fans_seen:
             out.append({"name": FAN_NAMES.get(label, label.replace("System ", "")), "rpm": rpm})

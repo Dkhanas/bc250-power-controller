@@ -126,7 +126,7 @@ const setSetting = callable("set_setting");
 const updateStart = callable("update_start");
 const updateLook = callable("update_look");
 const setChannel = callable("set_channel");
-const CHANNELS = [{ data: "release", label: "Stable (releases)" }, { data: "dev", label: "Testing (dev branch)" }];
+const CHANNELS = [{ data: "release", label: "Stable versions" }, { data: "dev", label: "Test versions (dev branch)" }];
 const action = callable("action");
 const wifiTest = callable("wifi_test");
 const wifiJoin = callable("wifi_join");
@@ -310,7 +310,7 @@ function WifiModal({ closeModal, current }) {
         window.SP_REACT.createElement(DFL.DialogBody, null, body));
 }
 // The whole panel while an update runs: how far, what is done, what comes next
-const PHASES = ["Download", "Console", "Pico", "Pico restarts"];
+const PHASES = ["Download", "Pico", "Pico restarts", "Console"]; // the Pico first: the console part reloads this panel
 function UpdateScreen({ u }) {
     const phase = u.phase ?? 0, percent = u.percent ?? 0;
     return (window.SP_REACT.createElement(DFL.PanelSection, null,
@@ -323,21 +323,26 @@ function UpdateScreen({ u }) {
                     " %"),
                 window.SP_REACT.createElement("div", { style: { height: 8, borderRadius: 4, background: "rgba(255,255,255,.15)", margin: "14px 0", overflow: "hidden" } },
                     window.SP_REACT.createElement("div", { style: { width: percent + "%", height: "100%", borderRadius: 4, background: "#1a9fff", transition: "width 2s linear" } })),
-                window.SP_REACT.createElement("div", { style: { textAlign: "left", margin: "0 auto", width: "fit-content" } }, PHASES.map((name, i) => window.SP_REACT.createElement("div", { key: name, style: { display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 } },
+                window.SP_REACT.createElement("div", { style: { textAlign: "left", margin: "0 auto", width: "fit-content" } }, PHASES.map((name, i) => ({ name, i })).filter(({ i }) => !(i === 3 && u.console_part === false) && !((i === 1 || i === 2) && u.pico_part === false))
+                    .map(({ name, i }, n) => window.SP_REACT.createElement("div", { key: name, style: { display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 } },
                     window.SP_REACT.createElement("span", { style: { width: 20, height: 20, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11,
-                            background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" } }, i < phase ? window.SP_REACT.createElement(FaCheck, null) : i + 1),
+                            background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" } }, i < phase ? window.SP_REACT.createElement(FaCheck, null) : n + 1),
                     window.SP_REACT.createElement("span", { style: { fontWeight: i === phase ? 700 : 400 } }, name)))),
                 phase >= 2 && window.SP_REACT.createElement("div", { style: { fontSize: 13, lineHeight: 1.4, marginTop: 12, color: phase === 3 ? YELLOW : MUTED } }, u.text),
                 window.SP_REACT.createElement("div", { style: { fontSize: 13, color: MUTED, marginTop: 8 } }, "Don't turn the console off.")))));
 }
+// space between the blocks of the panel
+const Gap = () => window.SP_REACT.createElement("div", { style: { height: 14 } });
+// Everything about updates in one place: what is installed, is there something newer, Update / Check, Stable or Testing
 function UpdateSection({ u }) {
     const [started, setStarted] = SP_REACT.useState(false);
     const [failed, setFailed] = SP_REACT.useState("");
+    const [checking, setChecking] = SP_REACT.useState(false);
+    const [said, setSaid] = SP_REACT.useState(null);
     const busy = u.step === "busy" || started;
     SP_REACT.useEffect(() => { if (u.step)
         setStarted(false); }, [u.step]);
-    if (!busy && !u.step && !u.available)
-        return null;
+    SP_REACT.useEffect(() => { setSaid(null); }, [u.latest, u.channel]);
     const start = async () => {
         setStarted(true);
         setFailed("");
@@ -351,34 +356,42 @@ function UpdateSection({ u }) {
             setFailed(r);
         }
     };
-    const error = failed || (u.step === "error" ? u.text : "");
-    return (window.SP_REACT.createElement(DFL.PanelSection, { title: "Update" },
-        window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-            window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: error ? RED : u.step === "ready" || u.step === "done" ? GREEN : "#1a9fff" }, u.step === "done" ? window.SP_REACT.createElement(FaCheck, null) : window.SP_REACT.createElement(FaDownload, null)), label: busy ? "Updating…" : u.step === "ready" ? "Almost done" : u.step === "done" ? "Everything is up to date" : error ? "Didn't work" : `${u.latest} is available`, description: window.SP_REACT.createElement("div", null,
-                    window.SP_REACT.createElement("div", null, busy ? u.text || "One moment…" : error || u.text || "About 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first.")) })),
-        !busy && u.available && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-            window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", onClick: start }, error ? "Try again" : "Update"))));
-}
-// Asks GitHub now instead of waiting for the next check (every 6 hours and at every start)
-function CheckUpdates() {
-    const [busy, setBusy] = SP_REACT.useState(false);
-    const [said, setSaid] = SP_REACT.useState(null);
     const check = async () => {
-        setBusy(true);
+        setChecking(true);
         setSaid(null);
         let r = { ok: false, text: "The check didn't work. Try again." };
         try {
             r = await updateLook();
         }
         catch (e) { /* said */ }
-        setBusy(false);
+        setChecking(false);
         setSaid(r);
     };
-    return window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
+    const error = failed || (u.step === "error" ? u.text : "") || (said && !said.ok ? said.text : "");
+    const ready = u.step === "ready" || u.step === "done";
+    const label = busy ? "Updating…" : u.step === "ready" ? "Almost done" : u.available ? `${u.latest} is available` : error ? "Didn't work"
+        : u.step === "done" ? "Everything is up to date" : "Up to date";
+    // what the update touches: only the Pico stops the controllers
+    const parts = u.pico_part === false ? "Console only, about a minute. The controllers keep working; this panel reloads."
+        : u.console_part === false ? "Pico only. Near the end your controllers stop for about 20 seconds, so save your game first."
+            : "Console and Pico, about 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first.";
+    const text = busy ? u.text || "One moment…" : error || (u.available ? parts : u.text || (said?.ok ? said.text : ""));
+    return (window.SP_REACT.createElement(DFL.PanelSection, { title: "Update" },
         window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-            window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", bottomSeparator: "none", disabled: busy, onClick: check }, busy ? "Checking…" : "Check for updates")),
-        said && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-            window.SP_REACT.createElement("div", { style: { fontSize: 13, textAlign: "center", padding: "4px 0", color: said.ok ? undefined : RED } }, said.text)));
+            window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: error ? RED : u.available ? "#1a9fff" : ready || !u.step ? GREEN : "#1a9fff" }, u.available || busy ? window.SP_REACT.createElement(FaDownload, null) : window.SP_REACT.createElement(FaCheck, null)), label: label, description: text })),
+        !busy && window.SP_REACT.createElement(DFL.PanelSectionRow, null, u.available
+            ? window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", bottomSeparator: "none", onClick: start }, failed || u.step === "error" ? "Try again" : "Update")
+            : window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", bottomSeparator: "none", disabled: checking, onClick: check }, checking ? "Checking…" : "Check for updates")),
+        !busy && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+            window.SP_REACT.createElement(DFL.DropdownItem, { label: "Get", layout: "below", rgOptions: CHANNELS, selectedOption: u.channel ?? "release", description: u.channel === "dev" ? "Every change on the dev branch. For testing, may have bugs." : undefined, onChange: async (o) => {
+                    let ok = false;
+                    try {
+                        ok = await setChannel(o.data);
+                    }
+                    catch (e) { /* said below */ }
+                    toaster.toast({ title: "BC-250", body: !ok ? "Not saved. Try again." : o.data === "dev"
+                            ? "Testing: Update now follows the dev branch." : "Stable: releases only, from the next release on." });
+                } }))));
 }
 function PhoneSection({ st, cfg, change }) {
     const [testing, setTesting] = SP_REACT.useState(false);
@@ -523,7 +536,7 @@ function Content() {
             cfg.auto_off > 0 && left >= 0 && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.Field, { focusable: true, icon: window.SP_REACT.createElement(Badge, { color: left <= 300 ? RED : YELLOW },
                         window.SP_REACT.createElement(FaPowerOff, null)), label: left <= 60 ? `Turns off in ${left} s` : `Turns off in ${Math.ceil(left / 60)} min`, description: "Press any button to stay on" }))),
-        s.update && window.SP_REACT.createElement(UpdateSection, { u: s.update }),
+        window.SP_REACT.createElement(Gap, null),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Controllers" },
             st.ctrls.length === 0 && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.Field, { icon: window.SP_REACT.createElement(Badge, { color: "#9aa0a6" },
@@ -534,29 +547,24 @@ function Content() {
                     window.SP_REACT.createElement(Battery, { c: c }))))),
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.ButtonItem, { layout: "below", disabled: st.pair.active, description: st.pair.active ? "Hold the pairing button on the new controller now." : undefined, onClick: () => run("pair", "Pairing didn't start. Try again.") }, st.pair.active ? `Waiting… ${st.pair.left} s` : "Add a controller"))),
+        window.SP_REACT.createElement(Gap, null),
         window.SP_REACT.createElement(PhoneSection, { st: st, cfg: cfg, change: change }),
+        window.SP_REACT.createElement(Gap, null),
         window.SP_REACT.createElement(DFL.PanelSection, { title: "Settings" },
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.DropdownItem, { icon: window.SP_REACT.createElement(FaClock, null), label: "Turn off when not used", layout: "below", rgOptions: auto, selectedOption: cfg.auto_off, onChange: (o) => change("auto_off", o.data) })),
             cfg.buzzer.usable && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement(DFL.DropdownItem, { icon: window.SP_REACT.createElement(FaVolumeUp, null), label: "Beeps", layout: "below", rgOptions: options(SOUND), selectedOption: cfg.sound, onChange: async (o) => { await change("sound", o.data); if (o.data !== 2)
-                        action("beep"); } })),
-            s.update && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
-                window.SP_REACT.createElement(DFL.DropdownItem, { icon: window.SP_REACT.createElement(FaDownload, null), label: "Updates", layout: "below", rgOptions: CHANNELS, selectedOption: s.update.channel ?? "release", description: s.update.channel === "dev" ? "Every change on the dev branch. For testing, may have bugs." : undefined, onChange: async (o) => {
-                        let ok = false;
-                        try {
-                            ok = await setChannel(o.data);
-                        }
-                        catch (e) { /* said below */ }
-                        toaster.toast({ title: "BC-250", body: !ok ? "Not saved. Try again." : o.data === "dev"
-                                ? "Testing: the Update button now follows the dev branch." : "Stable: back to releases from the next release on." });
-                    } })),
-            window.SP_REACT.createElement(CheckUpdates, null),
+                        action("beep"); } }))),
+        s.update && window.SP_REACT.createElement(window.SP_REACT.Fragment, null,
+            window.SP_REACT.createElement(Gap, null),
+            window.SP_REACT.createElement(UpdateSection, { u: s.update })),
+        window.SP_REACT.createElement(DFL.PanelSection, null,
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement("div", { style: { textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" } },
+                    s.update?.console ? `Console ${s.update.console} · ` : "",
                     "Pico ",
-                    st.version,
-                    s.update?.channel === "dev" && s.update.source ? ` · dev ${s.update.source}` : "")))));
+                    st.version)))));
 }
 // Sent by main.py 10, 5 and 1 min before the Pico turns the console off
 function autoOffWarning(min) {

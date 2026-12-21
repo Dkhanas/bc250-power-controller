@@ -47,35 +47,28 @@ void settings_load(void) {
             // make sure every string is terminated, whatever is in flash
             settings.ssid[sizeof(settings.ssid) - 1] = 0;
             settings.pass[sizeof(settings.pass) - 1] = 0;
-            settings.mqtt_host[sizeof(settings.mqtt_host) - 1] = 0;
-            settings.mqtt_user[sizeof(settings.mqtt_user) - 1] = 0;
-            settings.mqtt_pass[sizeof(settings.mqtt_pass) - 1] = 0;
             settings.pin[sizeof(settings.pin) - 1] = 0;
         }
     }
     // default "only while the console is off" (was "only when turned on"); a mode saved earlier is kept
     if (settings.magic != SETTINGS_MAGIC) settings.wifi_mode = WIFI_MODE_WHILE_OFF;   // nothing saved yet
-    if (settings.wifi_mode > WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_WHILE_OFF;
-    // only "automatic" and "never" are left. "Always" was for Home Assistant, "when turned on" isn't needed any more.
-    if (!FEATURE_HOME_ASSISTANT && settings.wifi_mode != WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_WHILE_OFF;
+    if (settings.wifi_mode != WIFI_MODE_NEVER) settings.wifi_mode = WIFI_MODE_WHILE_OFF;   // only these two are left
     if (settings.auto_off_min > AUTO_OFF_MAX_MIN) settings.auto_off_min = 0;
-    // one firmware with Home Assistant built in, off by default. Without a second part yet, a saved
-    // broker means Home Assistant was in use (bc250_power_ha.uf2): keep it on.
-    if (settings.magic2 != SETTINGS2_MAGIC) settings.ha_on = settings.mqtt_host[0] ? 1 : 0;
-    if (settings.ha_on > 1) settings.ha_on = 0;
+    // Home Assistant is gone: forget its broker and login (written to flash with the next save)
+    memset(settings.unused_host, 0, sizeof(settings.unused_host));
+    memset(settings.unused_user, 0, sizeof(settings.unused_user));
+    memset(settings.unused_pass, 0, sizeof(settings.unused_pass));
+    settings.unused_port = 0;
+    settings.unused2 = 0;
     if (settings.sound > SOUND_MEDIUM) settings.sound = SOUND_LOUD;
     if (settings.buzzer_mode > BUZZER_MODE_ON) settings.buzzer_mode = BUZZER_MODE_AUTO;
     settings.magic = SETTINGS_MAGIC;
     settings.magic2 = SETTINGS2_MAGIC;
-    if (!settings.mqtt_port) settings.mqtt_port = 1883;
-    printf("bc250: settings: wifi %s (%s), home assistant %s, web pin %s, auto-off %s%u min, sounds %s%s\n",
-           settings.ssid[0] ? "set" : "not set", net_mode_name(settings.wifi_mode),
-           !FEATURE_HOME_ASSISTANT ? "hidden" : !settings.ha_on ? "off" : settings.mqtt_host[0] ? "on" : "on (no broker set)", settings.pin[0] ? "set" : "off",
+    printf("bc250: settings: wifi %s (%s), web pin %s, auto-off %s%u min, sounds %s%s\n",
+           settings.ssid[0] ? "set" : "not set", net_mode_name(settings.wifi_mode), settings.pin[0] ? "set" : "off",
            settings.auto_off_min ? "after " : "never - ", settings.auto_off_min, settings_sound_name(settings.sound),
            settings.buzzer_mode == BUZZER_MODE_ON ? " (buzzer: always used)" : "");
 }
-
-bool settings_ha_active(void) { return FEATURE_HOME_ASSISTANT && settings.ha_on && settings.mqtt_host[0]; }
 
 const char* settings_sound_name(int sound) {
     return sound == SOUND_OFF ? "off" : sound == SOUND_QUIET ? "quiet" : sound == SOUND_MEDIUM ? "medium" : "loud";
@@ -119,12 +112,8 @@ bool settings_command(const char* line) {
             printf("bc250: usage: wifi NETWORK|PASSWORD | wifi on | wifi auto | wifi off | wifi setup\n");
         } else if (strcmp(a, "on") == 0) {
             net_wifi_request();
-        } else if (!FEATURE_HOME_ASSISTANT && (strcmp(a, "always") == 0 || strcmp(a, "request") == 0)) {
-            printf("bc250: wifi: that mode is gone - use wifi auto or wifi off\n");
-        } else if (strcmp(a, "auto") == 0 || strcmp(a, "always") == 0 || strcmp(a, "whileoff") == 0 ||
-                   strcmp(a, "request") == 0 || strcmp(a, "off") == 0) {
-            settings.wifi_mode = strcmp(a, "always") == 0 ? WIFI_MODE_ALWAYS : a[0] == 'r' ? WIFI_MODE_ON_REQUEST
-                                 : a[0] == 'o' ? WIFI_MODE_NEVER : WIFI_MODE_WHILE_OFF;
+        } else if (strcmp(a, "auto") == 0 || strcmp(a, "off") == 0) {
+            settings.wifi_mode = a[0] == 'o' ? WIFI_MODE_NEVER : WIFI_MODE_WHILE_OFF;
             settings_save();
             printf("bc250: wifi: mode '%s'\n", net_mode_name(settings.wifi_mode));
         } else if (strcmp(a, "setup") == 0) {
@@ -139,51 +128,6 @@ bool settings_command(const char* line) {
             settings_save();
             net_wifi_request();          // connect now, whatever the mode
             printf("bc250: wifi: saved network '%s'%s - connecting\n", settings.ssid, settings.pass[0] ? " (with password)" : " (open)");
-        }
-        return true;
-    }
-    if (starts(line, "mqtt") && !FEATURE_HOME_ASSISTANT) {
-        printf("bc250: home assistant is hidden in this firmware\n");
-        return true;
-    }
-    if (starts(line, "mqtt")) {
-        const char* a = line + 4;
-        while (*a == ' ') a++;
-        if (!*a) {
-            printf("bc250: usage: mqtt HOST[:PORT] [USER|PASSWORD]   or   mqtt on   or   mqtt off\n");
-        } else if (strcmp(a, "off") == 0) {   // keeps the broker settings
-            settings.ha_on = 0;
-            settings_save();
-            printf("bc250: home assistant: off (broker settings kept: mqtt on)\n");
-        } else if (strcmp(a, "on") == 0) {
-            if (!settings.mqtt_host[0]) {
-                printf("bc250: home assistant: no broker set - mqtt HOST[:PORT] [USER|PASSWORD]\n");
-            } else {
-                settings.ha_on = 1;
-                settings_save();
-                printf("bc250: home assistant: on (broker %s:%u)\n", settings.mqtt_host, settings.mqtt_port);
-            }
-        } else {
-            char hostport[80];
-            const char* rest = take(hostport, sizeof(hostport), a, ' ');
-            char* colon = strrchr(hostport, ':');
-            settings.mqtt_port = 1883;
-            if (colon) {
-                int p = atoi(colon + 1);
-                if (p > 0 && p < 65536) settings.mqtt_port = (uint16_t)p;
-                *colon = 0;
-            }
-            snprintf(settings.mqtt_host, sizeof(settings.mqtt_host), "%s", hostport);
-            settings.mqtt_user[0] = settings.mqtt_pass[0] = 0;
-            if (rest) {
-                while (*rest == ' ') rest++;
-                const char* pw = take(settings.mqtt_user, sizeof(settings.mqtt_user), rest, '|');
-                if (pw) take(settings.mqtt_pass, sizeof(settings.mqtt_pass), pw, 0);
-            }
-            settings.ha_on = 1;   // setting a broker turns Home Assistant on
-            settings_save();
-            printf("bc250: home assistant: on, broker %s:%u%s\n", settings.mqtt_host, settings.mqtt_port,
-                   settings.mqtt_user[0] ? " (with login)" : "");
         }
         return true;
     }

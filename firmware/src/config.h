@@ -187,8 +187,6 @@
 #define USB_TEST_HOLD_MS        15000
 #define USB_TEST_NET_MS         8000
 #define USB_TEST_HOST           "google.com"
-// 0 = Home Assistant is hidden and never runs (pages, log port); saved broker settings stay. 1 = on the Settings page.
-#define FEATURE_HOME_ASSISTANT  0
 // the console counts as "starting" on the page until the BC-250 says `ready` (Steam shows on the TV; sent by the
 // helper from steamos/install.sh), at most this long after power-on (no helper installed). Wi-Fi also stays on until then
 // + WIFI_WHILE_OFF_GRACE_MS, however it was switched on. Was 90 s: a slow start took 87 s (19 Dec 2026).

@@ -33,7 +33,7 @@ interface Settings {
 interface Temps { gpu: number | null; cpu: number | null; watt: number | null; front: number | null; back: number | null }
 // step: "" = nothing to do, busy (phase 0-3, see PHASES), ready = the Pico finishes at the next shutdown, done, error; text in words
 interface Update { version: string; latest: string; available: boolean; step: string; text: string; percent: number | null; phase: number | null;
-  channel?: string; source?: string }
+  channel?: string; source?: string; console?: string; pico?: string; console_part?: boolean; pico_part?: boolean }
 interface Fan { name: string; rpm: number }
 interface State { fans?: Fan[]; update?: Update | null; error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
 
@@ -42,7 +42,7 @@ const setSetting = callable<[key: string, value: number], boolean>("set_setting"
 const updateStart = callable<[], string>("update_start");
 const updateLook = callable<[], { ok: boolean; text: string }>("update_look");
 const setChannel = callable<[channel: string], boolean>("set_channel");
-const CHANNELS = [{ data: "release", label: "Stable (releases)" }, { data: "dev", label: "Testing (dev branch)" }];
+const CHANNELS = [{ data: "release", label: "Stable versions" }, { data: "dev", label: "Test versions (dev branch)" }];
 const action = callable<[name: string], boolean>("action");
 
 interface Test { state?: string; ok?: boolean; seq?: number; ssid?: string; msg?: string; ip?: string; inet?: string; reach?: string; fresh?: boolean }
@@ -207,7 +207,7 @@ function WifiModal({ closeModal, current }: { closeModal?: () => void; current: 
 }
 
 // The whole panel while an update runs: how far, what is done, what comes next
-const PHASES = ["Download", "Console", "Pico", "Pico restarts"];
+const PHASES = ["Download", "Pico", "Pico restarts", "Console"];   // the Pico first: the console part reloads this panel
 function UpdateScreen({ u }: { u: Update }) {
   const phase = u.phase ?? 0, percent = u.percent ?? 0;
   return (
@@ -220,9 +220,10 @@ function UpdateScreen({ u }: { u: Update }) {
             <div style={{ width: percent + "%", height: "100%", borderRadius: 4, background: "#1a9fff", transition: "width 2s linear" }} />
           </div>
           <div style={{ textAlign: "left", margin: "0 auto", width: "fit-content" }}>
-            {PHASES.map((name, i) => <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 }}>
+            {PHASES.map((name, i) => ({ name, i })).filter(({ i }) => !(i === 3 && u.console_part === false) && !((i === 1 || i === 2) && u.pico_part === false))
+              .map(({ name, i }, n) => <div key={name} style={{ display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 }}>
               <span style={{ width: 20, height: 20, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11,
-                background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" }}>{i < phase ? <FaCheck /> : i + 1}</span>
+                background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" }}>{i < phase ? <FaCheck /> : n + 1}</span>
               <span style={{ fontWeight: i === phase ? 700 : 400 }}>{name}</span>
             </div>)}
           </div>
@@ -234,12 +235,18 @@ function UpdateScreen({ u }: { u: Update }) {
   );
 }
 
+// space between the blocks of the panel
+const Gap = () => <div style={{ height: 14 }} />;
+
+// Everything about updates in one place: what is installed, is there something newer, Update / Check, Stable or Testing
 function UpdateSection({ u }: { u: Update }) {
   const [started, setStarted] = useState(false);
   const [failed, setFailed] = useState("");
+  const [checking, setChecking] = useState(false);
+  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const busy = u.step === "busy" || started;
   useEffect(() => { if (u.step) setStarted(false); }, [u.step]);
-  if (!busy && !u.step && !u.available) return null;
+  useEffect(() => { setSaid(null); }, [u.latest, u.channel]);
   const start = async () => {
     setStarted(true);
     setFailed("");
@@ -247,41 +254,46 @@ function UpdateSection({ u }: { u: Update }) {
     try { r = await updateStart(); } catch (e) { /* said */ }
     if (r) { setStarted(false); setFailed(r); }
   };
-  const error = failed || (u.step === "error" ? u.text : "");
-  return (
-    <PanelSection title="Update">
-      <PanelSectionRow>
-        <Field focusable icon={<Badge color={error ? RED : u.step === "ready" || u.step === "done" ? GREEN : "#1a9fff"}>{u.step === "done" ? <FaCheck /> : <FaDownload />}</Badge>}
-          label={busy ? "Updating…" : u.step === "ready" ? "Almost done" : u.step === "done" ? "Everything is up to date" : error ? "Didn't work" : `${u.latest} is available`}
-          description={<div>
-            <div>{busy ? u.text || "One moment…" : error || u.text || "About 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first."}</div>
-          </div>} />
-      </PanelSectionRow>
-      {!busy && u.available && <PanelSectionRow>
-        <ButtonItem layout="below" onClick={start}>{error ? "Try again" : "Update"}</ButtonItem>
-      </PanelSectionRow>}
-    </PanelSection>
-  );
-}
-
-// Asks GitHub now instead of waiting for the next check (every 6 hours and at every start)
-function CheckUpdates() {
-  const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ ok: boolean; text: string } | null>(null);
   const check = async () => {
-    setBusy(true);
+    setChecking(true);
     setSaid(null);
     let r = { ok: false, text: "The check didn't work. Try again." };
     try { r = await updateLook(); } catch (e) { /* said */ }
-    setBusy(false);
+    setChecking(false);
     setSaid(r);
   };
-  return <>
-    <PanelSectionRow>
-      <ButtonItem layout="below" bottomSeparator="none" disabled={busy} onClick={check}>{busy ? "Checking…" : "Check for updates"}</ButtonItem>
-    </PanelSectionRow>
-    {said && <PanelSectionRow><div style={{ fontSize: 13, textAlign: "center", padding: "4px 0", color: said.ok ? undefined : RED }}>{said.text}</div></PanelSectionRow>}
-  </>;
+  const error = failed || (u.step === "error" ? u.text : "") || (said && !said.ok ? said.text : "");
+  const ready = u.step === "ready" || u.step === "done";
+  const label = busy ? "Updating…" : u.step === "ready" ? "Almost done" : u.available ? `${u.latest} is available` : error ? "Didn't work"
+    : u.step === "done" ? "Everything is up to date" : "Up to date";
+  // what the update touches: only the Pico stops the controllers
+  const parts = u.pico_part === false ? "Console only, about a minute. The controllers keep working; this panel reloads."
+    : u.console_part === false ? "Pico only. Near the end your controllers stop for about 20 seconds, so save your game first."
+    : "Console and Pico, about 3 minutes. Near the end your controllers stop for about 20 seconds, so save your game first.";
+  const text = busy ? u.text || "One moment…" : error || (u.available ? parts : u.text || (said?.ok ? said.text : ""));
+  return (
+    <PanelSection title="Update">
+      <PanelSectionRow>
+        <Field focusable icon={<Badge color={error ? RED : u.available ? "#1a9fff" : ready || !u.step ? GREEN : "#1a9fff"}>
+          {u.available || busy ? <FaDownload /> : <FaCheck />}</Badge>} label={label} description={text} />
+      </PanelSectionRow>
+      {!busy && <PanelSectionRow>
+        {u.available
+          ? <ButtonItem layout="below" bottomSeparator="none" onClick={start}>{failed || u.step === "error" ? "Try again" : "Update"}</ButtonItem>
+          : <ButtonItem layout="below" bottomSeparator="none" disabled={checking} onClick={check}>{checking ? "Checking…" : "Check for updates"}</ButtonItem>}
+      </PanelSectionRow>}
+      {!busy && <PanelSectionRow>
+        <DropdownItem label="Get" layout="below" rgOptions={CHANNELS} selectedOption={u.channel ?? "release"}
+          description={u.channel === "dev" ? "Every change on the dev branch. For testing, may have bugs." : undefined}
+          onChange={async (o) => {
+            let ok = false;
+            try { ok = await setChannel(o.data); } catch (e) { /* said below */ }
+            toaster.toast({ title: "BC-250", body: !ok ? "Not saved. Try again." : o.data === "dev"
+              ? "Testing: Update now follows the dev branch." : "Stable: releases only, from the next release on." });
+          }} />
+      </PanelSectionRow>}
+    </PanelSection>
+  );
 }
 
 function PhoneSection({ st, cfg, change }: { st: Status; cfg: Settings; change: (key: "wifi_mode", value: number) => void }) {
@@ -418,8 +430,7 @@ function Content() {
         </PanelSectionRow>}
       </PanelSection>
 
-      {s.update && <UpdateSection u={s.update} />}
-
+      <Gap />
       <PanelSection title="Controllers">
         {st.ctrls.length === 0 && <PanelSectionRow><Field icon={<Badge color="#9aa0a6"><FaGamepad /></Badge>} label="None yet" description="Pair one with the button below" /></PanelSectionRow>}
         {sorted(st.ctrls).map((c) => (
@@ -439,8 +450,10 @@ function Content() {
         </PanelSectionRow>
       </PanelSection>
 
+      <Gap />
       <PhoneSection st={st} cfg={cfg} change={change} />
 
+      <Gap />
       <PanelSection title="Settings">
         <PanelSectionRow>
           <DropdownItem icon={<FaClock />} label="Turn off when not used" layout="below" rgOptions={auto} selectedOption={cfg.auto_off}
@@ -450,19 +463,12 @@ function Content() {
           <DropdownItem icon={<FaVolumeUp />} label="Beeps" layout="below" rgOptions={options(SOUND)} selectedOption={cfg.sound}
             onChange={async (o) => { await change("sound", o.data); if (o.data !== 2) action("beep"); }} />
         </PanelSectionRow>}
-        {s.update && <PanelSectionRow>
-          <DropdownItem icon={<FaDownload />} label="Updates" layout="below" rgOptions={CHANNELS} selectedOption={s.update.channel ?? "release"}
-            description={s.update.channel === "dev" ? "Every change on the dev branch. For testing, may have bugs." : undefined}
-            onChange={async (o) => {
-              let ok = false;
-              try { ok = await setChannel(o.data); } catch (e) { /* said below */ }
-              toaster.toast({ title: "BC-250", body: !ok ? "Not saved. Try again." : o.data === "dev"
-                ? "Testing: the Update button now follows the dev branch." : "Stable: back to releases from the next release on." });
-            }} />
-        </PanelSectionRow>}
-        <CheckUpdates />
+      </PanelSection>
+
+      {s.update && <><Gap /><UpdateSection u={s.update} /></>}
+      <PanelSection>
         <PanelSectionRow><div style={{ textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" }}>
-          Pico {st.version}{s.update?.channel === "dev" && s.update.source ? ` · dev ${s.update.source}` : ""}</div></PanelSectionRow>
+          {s.update?.console ? `Console ${s.update.console} · ` : ""}Pico {st.version}</div></PanelSectionRow>
       </PanelSection>
     </>
   );

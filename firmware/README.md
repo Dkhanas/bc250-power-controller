@@ -55,9 +55,9 @@ PSU on only), lit from 8 s ("release = Wi-Fi on", PSU off only).
   backup of every key in flash and puts it back.
 - **Safety restart** every 6 h in standby with nothing connected; hardware watchdog while the PSU is off.
 
-**Wi-Fi:** phone page at `http://bc250.local` (power, controllers, pairing) and Home Assistant,
+**Wi-Fi:** phone page at `http://bc250.local` (power, controllers, pairing),
 set up from your phone through the `BC250-setup` Wi-Fi. By default Wi-Fi runs only while the console is off;
-holding the case button 8 s (console off) turns it on for 30 min in any mode. Other modes in Settings.
+holding the case button 8 s (console off) turns it on for 30 min. The Decky panel can switch it off.
 **Low battery:** DualSense / DualShock at ≤20 % rumble briefly (every 10 min) and the LED blinks dark every 3 s.
 
 **Controllers - up to 4 at once, the BC-250 sees the real controllers:**
@@ -114,9 +114,9 @@ firmware. On Linux / WSL:
 sudo apt install git cmake ninja-build gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
 bash firmware/build.sh        # -> firmware/build/bc250_power.uf2 (downloads the libraries once into firmware/.deps/)
 ```
-**GitHub builds it:** a push to `dev` makes a test build `vX.Y.Z-dev` (pre-release *dev-build*); a merge into `master` with a new
+**GitHub builds it:** a push to `dev` makes a test build `vX.Y.Z.dev-<commit>` (pre-release *dev-build*); a merge into `master` with a new
 version in `CMakeLists.txt` makes a **Release** with `bc250_power_vX.Y.Z.uf2` and the CHANGELOG section of that version. No `.uf2` in git.
-For a test build by hand: `BC250_FW_SUFFIX=-dev bash firmware/build.sh`.
+For a test build by hand: `BC250_FW_SUFFIX=.dev-$(git rev-parse --short HEAD) bash firmware/build.sh`.
 
 **Version numbers: `vMAJOR.MINOR.PATCH`** (from v1.0.0) - set `BC250_FW_MAJOR` / `_MINOR` / `_PATCH` in `CMakeLists.txt` and add a
 `## vX.Y.Z — <date>` section to the CHANGELOG, on `dev`, then merge.
@@ -137,10 +137,10 @@ Pico would treat the update as older. The Release text is that version's section
 - `src/pads.c` – per-controller slots shared between the Bluetooth and USB sides
 - `src/usb_xinput.c` – TinyUSB class driver for the Xbox 360 interfaces
 - `src/log.c` – RAM event log + USB serial log port, settings commands
-- `src/net.c` – Wi-Fi, web page, Home Assistant / MQTT, firmware upload
+- `src/net.c` – Wi-Fi, web page, firmware upload
 - `src/ota.c` – firmware update into the free slot, trial start, rollback
 - `partition_table.json` – the two-slot flash layout
-- `src/settings.c` – Wi-Fi / MQTT / PIN settings in flash
+- `src/settings.c` – Wi-Fi / PIN settings in flash
 - `src/dhcpd.c`, `src/dnsd.c` – addresses + captive portal for the setup Wi-Fi
 - `web/` – the web pages and icon (embedded by `web/embed.cmake`)
 - `build.sh`, `deps.env` – build with the pinned library versions
@@ -261,48 +261,36 @@ the page. The same happens by itself when the Pico gets power (PSU plugged in / 
 - **Controllers:** every controller paired with the Pico, connected or not, with its battery.
   **+ Pair a new controller** opens the 60 s pairing window and shows a countdown and the result
   ("✓ DualSense paired"). **Forget** removes a controller, which then needs pairing again.
-- Bottom: **Settings** (Wi-Fi network from a list, PIN, Home Assistant). **Force off:** hold the power button 5 s.
+- Bottom: **Settings** (Wi-Fi network from a list, PIN). **Force off:** hold the power button 5 s.
   Settings is a short menu showing each current value, with one page per section: Wi-Fi, Turn off when not
-  used, PIN, Sounds, Home Assistant, Firmware (`/settings/wifi`, `/settings/power`, `/settings/pin`,
-  `/settings/ha`, `/settings/firmware`). Each page has its own Save and only sends its own fields.
+  used, PIN, Sounds, Firmware (`/settings/wifi`, `/settings/power`, `/settings/pin`,
+  `/settings/firmware`). Each page has its own Save and only sends its own fields.
 - **PIN** (optional, in Settings): then the buttons and settings ask for it once per phone. Without it, anyone on
   your Wi-Fi can use the buttons.
 - If `bc250.local` doesn't open (some Android phones), use the address shown in your router's device list ("bc250").
-
-### Home Assistant (optional)
-Built into the one firmware file and **off by default**: Settings → Home Assistant → **On**, then the broker.
-Home Assistant itself can run on a Raspberry Pi 5 (Home Assistant OS); add the **Mosquitto broker** add-on and the
-**MQTT** integration. For Apple Home, add Home Assistant's **HomeKit Bridge** integration and include the BC-250's
-power switch.
-
-Settings → **Home Assistant (MQTT)**: broker address (+ user / password). The BC-250 then appears in Home Assistant
-by itself as a device **"BC-250"**: **Power** switch (on = power on, off = clean shutdown), **Force off** and
-**Pair a new controller** buttons, **State**, **Controllers** and **Controller battery** sensors.
-Topics: `bc250/<id>/state` (JSON), `bc250/<id>/cmd/power|force_off|pair`, `bc250/<id>/availability`.
 
 ### Low-battery warning
 For DualSense / DualShock (they report their battery): at **20 % or less** the controller **rumbles briefly**
 (again every 10 min) and the **button LED blinks dark briefly every 3 s** while the console is on.
 Switch Pro / 8BitDo don't report battery to the Pico. **Xbox:** shows a level - full / medium / low / critical
-- plus "charging" or "USB powered" (the controller only reports those four steps; for the summary and Home Assistant
+- plus "charging" or "USB powered" (the controller only reports those four steps; for the summary
 they count as 100 / 70 / 40 / 10 %). Critical triggers the low-battery warning too.
 
 ### Also possible from the BC-250 (log port)
 `echo 'wifi NETWORK|PASSWORD' | sudo tee /dev/ttyACM0`, `wifi on` (turn on now, 30 min),
-`wifi request` / `wifi whileoff` / `wifi always` / `wifi off` (the mode), `wifi setup` (forget the network, start `BC250-setup`), `mqtt HOST[:PORT] [USER|PASSWORD]`, `mqtt on` / `mqtt off` (off keeps the broker),
+`wifi auto` / `wifi off` (the mode), `wifi setup` (forget the network, start `BC250-setup`),
 `sound loud|medium|quiet|off`, `beep`, `buzzer` / `buzzer on` / `buzzer auto`, `pin 1234`, `pin off`, `net` (status). Answers appear in `sudo cat /dev/ttyACM0`.
 
 ### Notes
-- **Wi-Fi and Bluetooth share one radio chip.** If controllers lag with "Always", use "Only while the console is off".
-- In "Always" / "Only while the console is off", Wi-Fi adds a little standby power (that's what makes "Power on" work).
-- **Home Assistant** only sees the BC-250 while Wi-Fi is on: use "Always" or "Only while the console is off" with it.
+- **Wi-Fi and Bluetooth share one radio chip**, so Wi-Fi runs only while the console is off.
+- While the console is off, Wi-Fi adds a little standby power (that's what makes "Power on" from the phone work).
 - A Bluetooth repair resets the radio chip; Wi-Fi drops for a few seconds and reconnects by itself.
 - `BC250-setup` is open (no password) so setup needs no typing; it only exists until a network is saved, and only
   then (no network saved yet) does saving work without a PIN. To give it a password, set `SETUP_HOTSPOT_PASSWORD`
   (8+ characters) in `src/config.h`.
 - Web pages are normal files in `firmware/web/` (HTML/CSS/JS + icon); the build embeds them (`web/embed.cmake`).
   Edit them there and rebuild.
-- Code: `src/net.c` (Wi-Fi, web server, Home Assistant), `src/settings.c` (settings in flash), `src/dhcpd.c` +
+- Code: `src/net.c` (Wi-Fi, web server), `src/settings.c` (settings in flash), `src/dhcpd.c` +
   `src/dnsd.c` (addresses + captive portal on `BC250-setup`), `src/lwipopts.h` (network stack).
   `CMakeLists.txt` switches Bluepad32 to the Wi-Fi driver variant without modifying Bluepad32.
 - The controller list remembers up to 8 controllers (key guard table, now with name and type).
@@ -441,7 +429,7 @@ a short press of the case button (USB power key → SteamOS shuts down → PSU o
 
 ### Wi-Fi default: only while the console is off
 A fresh Pico (nothing saved) now uses **Only while the console is off**: Wi-Fi runs whenever the console is off
-(page and Home Assistant reachable, "Power on" from the phone works) and goes off 15 s after the console switches on,
+(page reachable, "Power on" from the phone works) and goes off 15 s after the console switches on,
 so it never shares the radio with the controllers during play.
 A Pico that already has a saved mode keeps it: change it once in Settings → "Wi-Fi is on".
 
@@ -460,8 +448,8 @@ the next update overwrites it. The button starts that one again (console off, PI
 ### Status, log and smaller improvements to the pages
 - **Settings → Status:** firmware, console state, uptime, Pico self-restarts; Bluetooth (working / not ready, when the
   radio last answered, connects and failed connects, repairs, restored pairing keys); Wi-Fi (network, address,
-  signal); Home Assistant broker connected or not. Refreshes every 5 s. When something needs attention (Bluetooth not
-  ready or repairs gave up, weak Wi-Fi below -80 dBm, Home Assistant set but not connected), the menu shows a red dot
+  signal). Refreshes every 5 s. When something needs attention (Bluetooth not
+  ready or repairs gave up, weak Wi-Fi below -80 dBm), the menu shows a red dot
   and the first warning. API: `GET /api/diag` (no PIN).
 - **Settings → Log:** the Pico's 16 KB event log in the browser, newest at the bottom, with Refresh and Copy - no
   Konsole, `sudo` or disconnected controllers needed. API: `GET /api/log` (PIN, plain text).
@@ -469,9 +457,6 @@ the next update overwrites it. The button starts that one again (console off, PI
   the password. "Wi-Fi is on" saves as soon as you pick it.
 - **Turn off when not used:** saves as soon as you pick it (no Save button). The menu shows the countdown while the
   console runs ("Turns off in 42 min unless used").
-- **Home Assistant page:** **Test connection** tries the broker with what you typed, without saving: "Connected ✓",
-  "Wrong user or password", "Address not found" or "No answer - check the address and port" (10 s). An empty password
-  field uses the saved password. API: `POST /api/mqtt_test` (PIN), then `GET /api/mqtt_test` for the result.
 - **PIN:** digits only, 4-15 (checked on the page and by the Pico; PINs set before stay valid).
 - Leaving a page with typed but unsaved changes asks first.
 - **Firmware update progress:** one bar over three steps - **Send** (real upload progress, speed and time left),
@@ -495,24 +480,14 @@ reason, PSU on/off, updates, "going back", auto-off shutdowns - are now also sav
   outside the Bluetooth / settings storage. The build checks both (`_Static_assert`). Updates over the page or USB
   don't touch it.
 - Flash wear: a burst of lines is written 3 s after its last line, at most once a minute (once an hour after 20
-  writes since the Pico started). A line that repeats (e.g. an MQTT retry every 30 s) is kept once with a count
+  writes since the Pico started). A line that repeats (e.g. a Wi-Fi retry) is kept once with a count
   ("(100 times)") and only costs a write per hour. Start notes ("power controller starting") also wait up to an hour.
 - A self-restart writes the kept lines first, so its reason survives. A power cut can lose the last minute.
 - Times are seconds since that start of the Pico ("power controller starting" marks each start).
 - API: `GET /api/log_kept` (PIN, plain text), `POST /api/log_kept/clear` (PIN).
 
-## Buzzer, one firmware file
+## Buzzer
 **Not tested on real hardware yet.**
-
-### One firmware file (Home Assistant built in, off by default)
-There is one firmware file, with
-the MQTT code always in it (+18 KB, plenty of room in the 2 MB slot).
-- Settings → **Home Assistant**: **Off** (default) / **On**. Off = no MQTT client at all; the broker address, user and
-  password are kept for when you switch it on again. Switching off tells Home Assistant first (`availability` →
-  `offline`), so the device shows "unavailable" instead of its last state.
-- Log port: `mqtt on`, `mqtt off` (keeps the broker), `mqtt HOST[:PORT] [USER|PASSWORD]` (saves it and switches on).
-- API: `/api/settings` has `ha_on` (also accepted in POST, `0`/`1`); `/api/diag` → `mqtt: {on, set, connected}`
-  (was `ha` = "this firmware has it").
 
 ### Buzzer (optional)
 For the passive piezo from the plan (**KY-006**): **S → GP18** (pin 24), **− → GND** (pin 23 or 38), middle pin empty.
@@ -539,10 +514,10 @@ shorter pulses at the same pitch (`BUZZER_DUTY_MEDIUM` 14 %, `BUZZER_DUTY_QUIET`
 
 | Event | Sound |
 |---|---|
-| Power on (button, controller, page or Home Assistant) | one clean beep (250 ms) |
+| Power on (button, controller or page) | one clean beep (250 ms) |
 | Click → shutdown key sent (also a second click while shutting down) | short falling chirp |
 | Click ignored (still booting, or USB not connected so the key can't be sent) | one low short buzz |
-| Pairing window opens (double click, page, Home Assistant or log port) | two short beeps |
+| Pairing window opens (double click, page or log port) | two short beeps |
 | Controller paired | three-note "ok" |
 | Pairing window closed, nothing paired | one low beep |
 | Holding past 4.5 s with the console on (force-off warning) | tick every 0.25 s until 5 s |
@@ -550,14 +525,14 @@ shorter pulses at the same pitch (`BUZZER_DUTY_MEDIUM` 14 %, `BUZZER_DUTY_QUIET`
 | Holding the case button reaches 8 s (console off) = "let go now: Wi-Fi on" (with the LED staying lit) | two high beeps |
 | "Turn off when not used": 1 minute left | three beeps (with the controller rumble) |
 
-Power-on from a controller, the page or Home Assistant makes no sound (only things you did at the case, plus pairing
+Power-on from a controller or the page makes no sound (only things you did at the case, plus pairing
 and the auto-off warning).
 - Log port: `sound loud|medium|quiet|off`, `beep` (test), `buzzer` (check again + status), `buzzer on` (always use it),
   `buzzer auto` (only when found).
 - API: `/api/settings` has `sound` (0 loud, 1 quiet, 2 off, 3 medium) and `buzzer: {mode, found, usable, pin}`; POST accepts
   `sound` and `buzzer_mode` (0 only when found, 1 always). `POST /api/beep` (PIN; optional `sound` = volume to test
   before saving), `POST /api/buzzer_check` (PIN; checks again, answers `found`). `/api/diag` → `buzzer: {found, usable, sound}`.
-- Settings storage: the newer settings (Home Assistant on/off, volume, buzzer mode + spare bytes) are saved under a
+- Settings storage: the newer settings (volume, buzzer mode + spare bytes) are saved under a
   second flash tag, so the first record keeps its size.
 - Settings: `BUZZER_PIN`, `BUZZER_ACTIVE_LOW`, `BUZZER_DUTY_LOUD` / `_MEDIUM` / `_QUIET`, `BUZZER_DETECT_US`,
   `BUZZER_DETECT_MAX_US` in `src/config.h`.
@@ -632,8 +607,8 @@ the page works only while the console is off.
   `/api/status` has `hang_restart: true` and the log `the Pico had stopped, the watchdog restarted it`. The Decky plugin shows a message.
 - **Trial after a page update works now.** The mark for it was in watchdog scratch 3, which the bootrom overwrites; it is in POWMAN
   scratch 0 now.
-- **Wi-Fi modes:** Automatic / Off. **Home Assistant is hidden** and doesn't run; saved broker settings stay
-  (`FEATURE_HOME_ASSISTANT` in `src/config.h`).
+- **Wi-Fi modes:** Automatic / Off. **Home Assistant is removed** (pages, MQTT, log port commands); a saved broker and login
+  are wiped from flash.
 - **Theme button:** System / Light / Dark.
 - **Controller lag:** the log no longer goes to the debug pin GP0 as well. The Pico waited ~3 ms for every line, and Bluepad32 printed
   lines for every Bluetooth device nearby, also during play (seen in the real log). Those lines are gone from the log too. With a

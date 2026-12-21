@@ -3,6 +3,19 @@
 Each GitHub Release shows the section of the same name below. How to flash: [`firmware/README.md`](firmware/README.md#flash-it).
 Paired controllers and settings survive an update.
 
+## v1.1.0 — 2026-12-21
+- **Decky: everything about updates in one place**, at the bottom of the panel: what's installed, the Update or Check for updates
+  button, and *Get*: Stable versions or Test versions (dev branch). More space between the blocks.
+- Decky: the front and back fan always show, also while they stand still.
+- **Test builds are named after the version and the last commit that changed the firmware**: `v1.0.1.dev-a1b2c3d`, instead of
+  "dev 1a2b3c4".
+- **An update only touches what changed.** Only the console part changed: the Pico isn't updated, the controllers don't stop. Only
+  the firmware changed: the console part isn't installed again (no Decky reload). The panel says before which part an update
+  touches ("Console only", "Pico only", "Console and Pico"), and shows both versions at the bottom. With both, the Pico goes first,
+  then the console part (that one reloads the Decky panel).
+- **Home Assistant is removed** (it was hidden already). A broker and login saved on the Pico are wiped.
+- Old version numbers (v9 to v12) aren't understood any more. A Pico still on one: install v1.0.0 or newer from the phone page.
+
 ## v1.0.0 — 2026-12-21
 **The numbers start again at v1.** Firmware v1.0.0 follows the old v12.6, the printed board v1 is the old PCB v12 (same board). A Pico
 or console on an old number updates to v1 like to any newer version.
@@ -47,9 +60,8 @@ BC-250 Setup or `steamos/install.sh` on the console once. From then on everythin
   buttons on a controller, `logport`, the debug output on pin GP0.
 
 ### Also new on the console side
-- Decky plugin 1.1.0: a **message on the TV 10, 5 and 1 minute before *Turn off when not used* switches the console off**,
-  and the time left at the top of the panel. Run `steamos/install.sh` again; no new Pico firmware needed.
-  Not tested on the real console yet.
+- A **message on the TV 10, 5 and 1 minute before *Turn off when not used* switches the console off**, and the time left at the
+  top of the Decky panel.
 - Fixed: after a long time off, Game Mode could start twice (screen goes away for ~15 s, like a restart). SteamOS gives it
   only 5 s to start; `steamos/install.sh` now allows 30 s.
 - `steamos/install.sh` is now made for **Bazzite, CachyOS, Fedora, Arch and other systemd distros** too, not only SteamOS
@@ -67,7 +79,7 @@ BC-250 Setup or `steamos/install.sh` on the console once. From then on everythin
   wait for the GPU. `bc250 check` shows whether it's set; `remove` undoes it.
 - `steamos/install.sh` keeps the **boot logo** until the TV shows a picture (`bc250-splash-hold` service). Fixes the long
   black screen and the cut-off Steam startup movie that came with the faster startup; Game Mode starts ~4 s later.
-- `/dev/bc250` is now found by the port's name, so it also works while a controller is connected (firmware v12.1+).
+- `/dev/bc250` is now found by the port's name, so it also works while a controller is connected.
 - New: `steamos/decky`, the Decky plugin; installed and updated by `install.sh` if Decky Loader is there.
 - The Pico's page now changes from "Starting…" to "On" when **Steam's startup animation begins on the TV** (and SSH works), not
   already when SSH works. In Desktop Mode, when the desktop is there; without either, 90 s after SSH (30 s was too
