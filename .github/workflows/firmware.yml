@@ -1,5 +1,5 @@
 # Builds the firmware on GitHub (no .uf2 files in git) and hands it out:
-#   - push to dev     -> test build v1.2.3-dev, published as the pre-release "dev-build" (moves along with dev).
+#   - push to dev     -> test build v1.2.3.dev-a1b2c3d (version + commit), published as the pre-release "dev-build" (moves along with dev).
 #                        Consoles set to "Testing" in the Decky panel get it with the Update button.
 #   - push to master  -> (master only takes merges from dev) if firmware/CMakeLists.txt has a version without a Release yet:
 #                        Release v1.2.3 with the firmware and the "## v1.2.3" notes from CHANGELOG.md. Consoles on "Stable" get it.
@@ -40,10 +40,9 @@ jobs:
           key: deps-${{ hashFiles('firmware/deps.env') }}
 
       - name: Build
-        env:
-          # test builds from dev are called v1.2.3-dev
-          BC250_FW_SUFFIX: ${{ github.ref == 'refs/heads/dev' && '-dev' || '' }}
         run: |
+          # test builds from dev are called v1.2.3.dev-a1b2c3d (the commit)
+          if [ "$GITHUB_REF" = refs/heads/dev ]; then export BC250_FW_SUFFIX=".dev-${GITHUB_SHA::7}"; fi
           bash firmware/build.sh
           V="$(cat firmware/build/fw_version.txt)"
           cp firmware/build/bc250_power.uf2 "bc250_power_${V}.uf2"

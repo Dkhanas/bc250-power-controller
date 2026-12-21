@@ -15,7 +15,6 @@
   <div class="card"><h2>Pico</h2><div id="gen"></div></div>
   <div class="card"><h2>Bluetooth</h2><div id="bt"></div></div>
   <div class="card"><h2>Wi-Fi</h2><div id="wifi"></div></div>
-  <div class="card" id="hacard" style="display:none"><h2>Home Assistant</h2><div id="ha"></div></div>
   <div class="card"><h2>Sounds</h2><div id="bz"></div></div>
   <div class="mut" id="msg">Updates every 5 s. Details: <a href="/settings/log">Log</a>.</div>
 </main>
@@ -43,8 +42,6 @@ async function load() {
   const w = d.wifi;
   rows('wifi', [['Pico Wi-Fi', (WIFI_MODES[w.mode] || '') + (w.up || w.setup ? '' : ' · off right now')], ['Network', w.setup ? 'setup hotspot (BC250-setup)' : (w.ssid || 'none saved')]]
     .concat(w.up ? [['Address', w.ip], ['Signal', signalWord(w.rssi) + ' (' + w.rssi + ' dBm)', signal(w.rssi)]] : []));
-  $('hacard').style.display = d.mqtt.avail === false ? 'none' : '';
-  rows('ha', [['Home Assistant', !d.mqtt.on ? 'off' : !d.mqtt.set ? 'on, no broker set' : d.mqtt.connected ? 'connected' : 'not connected']]);
   const z = d.buzzer || {};
   rows('bz', [['Buzzer', z.found ? 'found' : z.usable ? 'not found, used anyway' : 'not connected'],
               ['Sounds', !z.usable ? '-' : ['loud', 'quiet', 'off', 'medium'][z.sound] || '']]);

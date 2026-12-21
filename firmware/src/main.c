@@ -13,12 +13,11 @@
 //  pairing key guard - restores a controller's key when Bluepad32 deletes it after a failed reconnect
 //  pairing window - new controllers only while open (double-click the case button); otherwise
 //      controllers in pairing mode are ignored, so pairing one with a phone/PC isn't taken over
-//  Wi-Fi - web page (http://bc250.local) and Home Assistant (MQTT); low-battery warning
+//  Wi-Fi - web page (http://bc250.local); low-battery warning
 //  Wi-Fi setup checks the network before saving it; firmware update from the web page (A/B, rollback);
 //      pairing window by double click (was hold 2 s); Wi-Fi on at power-up / after a firmware install
 //  turn off when not used - clean shutdown after N minutes without controller input (Settings page)
-//  optional buzzer on GP18 (found by itself) - sounds for the button, pairing, auto-off warning;
-//       one firmware with Home Assistant built in (switched on in Settings)
+//  optional buzzer on GP18 (found by itself) - sounds for the button, pairing, auto-off warning
 
 #include <stdio.h>
 #include <string.h>
@@ -60,7 +59,6 @@ static inline uint32_t now_ms(void) { return to_ms_since_boot(get_absolute_time(
 static void set_state(state_t s) {
     if (s == state) return;
     printf("bc250: %s -> %s\n", state_name[state], state_name[s]);
-    net_notify_change();
     net_console_state(s != ST_OFF, s == ST_STOPPING);
     state = s;
     state_since = now_ms();
@@ -260,7 +258,7 @@ static bool os_ready;   // the BC-250 said `ready` since it was switched on
 
 static void power_on(const char* why) {
     printf("bc250: PSU on (%s)\n", why);
-    buzzer_play(SND_POWER_ON);    // same chirp however it was started (button, controller, web / HA)
+    buzzer_play(SND_POWER_ON);    // same chirp however it was started (button, controller, web page)
     psu(true);
     psu_was_ever_on = true;
     psu_on_at = now_ms();
@@ -427,7 +425,6 @@ void app_note_ready(void) {
     os_ready = true;
     printf("bc250: console ready %lu s after power-on\n", (unsigned long)((now_ms() - psu_on_at) / 1000));
     net_console_ready();
-    net_notify_change();
 }
 static uint32_t auto_off_seen_settings;
 
@@ -463,7 +460,6 @@ static void auto_off_task(uint32_t t, bool used) {
         for (int i = 0; i < MAX_PADS; i++)
             if (pads[i].used) bt_rumble((uint8_t)i, 255, 255);   // warning buzz; it stops by itself
         buzzer_play(SND_AUTO_OFF_WARN);
-        net_notify_change();
     }
     if (idle >= lim) {
         printf("bc250: auto-off: not used for %u min - shutting down\n", settings.auto_off_min);
@@ -507,7 +503,7 @@ static void net_requests(void) {
     net_req = NET_REQ_NONE;
     switch (r) {
         case NET_REQ_ON:
-            if (state == ST_OFF) power_on("web / Home Assistant");
+            if (state == ST_OFF) power_on("web page");
             break;
         case NET_REQ_SHUTDOWN:
             if (state == ST_RUNNING || state == ST_STOPPING) {
@@ -516,7 +512,7 @@ static void net_requests(void) {
             }
             break;
         case NET_REQ_FORCE_OFF:
-            if (state != ST_OFF) power_off("web / Home Assistant: force off");
+            if (state != ST_OFF) power_off("web page: force off");
             break;
         case NET_REQ_PAIR:
             if (cyw43_ok) bt_pairing_start();
@@ -536,10 +532,7 @@ static void battery_task(uint32_t t) {
     bool any = false;
     for (int i = 0; i < MAX_PADS; i++) {
         uint8_t b = pads[i].used ? pads[i].battery : 0;
-        if (b != battery_last[i]) {
-            battery_last[i] = b;
-            net_notify_change();
-        }
+        if (b != battery_last[i]) battery_last[i] = b;
         bool low = b && b <= LOW_BATTERY_LEVEL;
         if (!low) {
             battery_warned_at[i] = 0;
@@ -556,7 +549,7 @@ static void battery_task(uint32_t t) {
 }
 
 // ------------------------------------------------------------------ sounds that aren't a direct button result
-// Pairing: window opened (button, page, Home Assistant, log port), then paired / time up.
+// Pairing: window opened (button, page, log port), then paired / time up.
 static void pairing_sounds(void) {
     static bool started, was_active;
     static uint32_t seen_seq;
@@ -806,8 +799,7 @@ int main(void) {
         bt_bridge_start();
         ctx = cyw43_arch_async_context();
         cyw43_ok = true;
-        settings_load();   // Wi-Fi / MQTT settings from flash
-        net_init();
+        settings_load();   // Wi-Fi settings from flash
         // Wi-Fi on for WIFI_REQUEST_MS (as after holding the case button 8 s) when the Pico
         //  - gets power (5 V standby switched on / PSU plugged in): page reachable, or BC250-setup on a fresh Pico,
         //    without the 8 s hold - except in the "Never" mode,

@@ -131,7 +131,7 @@ do_check() {
         case "$pico" in
             *'"hosts"'*)
                 ok "the Pico answers, phone page at http://bc250.local"
-                have="$(sed -n 's/.*"version":"\(v[0-9.]*\(-dev\)\{0,1\}\)","fw".*/\1/p' <<< "$pico")"
+                have="$(sed -n 's/.*"version":"\(v[^"]*\)","fw".*/\1/p' <<< "$pico")"
                 want="$(cat "$D/version" 2>/dev/null || true)"
                 if [ -n "$have" ] && [ -n "$want" ] && [ "$(printf '%s\n' "$have" "$want" | sort -V | tail -n1)" != "$have" ]; then
                     todo "The Pico gets its new firmware now (about a minute). Controllers stop for about 20 seconds then."

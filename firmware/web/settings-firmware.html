@@ -176,7 +176,6 @@ async function fwUpdate() {
   const file = $('fwfile').files[0];
   if (!file) { $('fwfile').click(); return; }
   if (!/\.uf2$/i.test(file.name) || file.size % 512) { alert('Choose a .uf2 firmware file.'); return; }
-  // one firmware with everything. An old separate Home Assistant file still installs.
   const before = (await loadFw()) || fw;
   if ($('fwgo').disabled) return;   // console on / update busy (loadFw says why)
   if (before.power === 'ON' && !confirm('Your controllers stop for about 20 seconds near the end. Save your game first. Update now?')) return;

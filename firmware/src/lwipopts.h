@@ -1,4 +1,4 @@
-// lwIP settings for the BC-250 power controller (Wi-Fi web page + MQTT + mDNS)
+// lwIP settings for the BC-250 power controller (Wi-Fi web page + mDNS)
 #ifndef _LWIPOPTS_H
 #define _LWIPOPTS_H
 
@@ -40,11 +40,6 @@
 #define LWIP_NUM_NETIF_CLIENT_DATA  1
 #define MDNS_MAX_SERVICES           1
 #define MEMP_NUM_SYS_TIMEOUT        (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 8)
-
-// MQTT (Home Assistant discovery messages are ~500 bytes)
-#define MQTT_OUTPUT_RINGBUF_SIZE    1536
-#define MQTT_VAR_HEADER_BUFFER_LEN  256
-#define MQTT_REQ_MAX_IN_FLIGHT      8
 
 #define MEM_STATS                   0
 #define SYS_STATS                   0

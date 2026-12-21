@@ -41,7 +41,7 @@ static int8_t boot_part = -1;    // partition (slot) we booted from: 0 = A, 1 = 
 static bool trial;               // bootrom: this firmware is on trial (buy pending)
 static bool usb_install;         // ... but it was copied over USB, not sent from the page: keep it at once
 static bool just_updated;
-static char staged[16];          // version of the firmware waiting in the other slot, "" = none
+static char staged[24];          // version of the firmware waiting in the other slot, "" = none
 static char msg[120];            // result of the last update, shown on the page
 // the firmware in the other slot (the one from before the last update), see "go back" at the end
 static struct {

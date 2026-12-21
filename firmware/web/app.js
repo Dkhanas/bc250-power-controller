@@ -102,7 +102,7 @@ async function saveSettings(form, btnId, msgId) {
   $(msgId).textContent = 'Failed' + (r ? ' (' + r.status + ')' : '');
   return false;
 }
-const WIFI_MODES = { 1: 'Automatic', 2: 'Only when I turn it on', 0: 'Always', 3: 'Off' };
+const WIFI_MODES = { 1: 'Automatic', 3: 'Off' };
 function minutesText(m) {
   m = +m;
   if (!m) return 'Never';

@@ -48,6 +48,7 @@ UPDATE_SOCKET = os.environ.get("BC250_UPDATE_SOCKET", "/run/bc250-update.sock") 
 UPDATE_STATUS = os.environ.get("BC250_UPDATE_STATUS", "/run/bc250-update/status")  # what it is doing, one line
 LATEST_URL = os.environ.get("BC250_LATEST_URL", "https://github.com/Dkhanas/bc250-power-controller/releases/latest")
 DEV_URL = os.environ.get("BC250_DEV_URL", "https://api.github.com/repos/Dkhanas/bc250-power-controller/git/ref/tags/dev-build")
+DEV_REL_URL = os.environ.get("BC250_DEV_REL_URL", "https://api.github.com/repos/Dkhanas/bc250-power-controller/releases/tags/dev-build")
 CHANNEL = os.path.join(os.environ.get("STATE_DIRECTORY", "/tmp"), "channel")   # "dev" = updates from the dev branch (testing)
 SOURCE = os.environ.get("BC250_SOURCE_FILE", "/etc/bc250/source")   # from install.sh: the commit (or release) installed
 LOOK_S = 6 * 3600   # for a newer release
@@ -82,13 +83,12 @@ def say(*a):
 
 
 def numbers(version):
-    """"v1.2.0" -> (1, 1, 2, 0, 1); a test build "v1.2.1-dev" -> (1, 1, 2, 1, 0): older than the release v1.2.1. The numbers were
-    started at v1 on 21 Dec 2026: older numbers (9 and up) come first. () if it isn't one."""
-    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(-dev)?", (version or "").strip())
+    """"v1.2.0" -> (1, 2, 0, 1); a test build "v1.2.1.dev-a1b2c3d" -> (1, 2, 1, 0): older than the release v1.2.1.
+    () if it isn't one."""
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(\.dev-[0-9a-f]+)?", (version or "").strip())
     if not m:
         return ()
-    major = int(m[1])
-    return (0 if major >= 9 else 1, major, int(m[2]), int(m[3]), 0 if m[4] else 1)
+    return (int(m[1]), int(m[2]), int(m[3]), 0 if m[4] else 1)
 
 
 def read(path):
@@ -398,6 +398,7 @@ class Updates:
         self.app = app
         self.latest = ""
         self.started = time.monotonic()
+        self.latest_sha = ""     # Testing: commit of the newest test build
         self.step = ""           # "send" = firmware on its way to the Pico (percent), "restart" = the Pico starts it
         self.percent = 0
         self.restart_at = self.finished = 0
@@ -416,16 +417,21 @@ class Updates:
         except OSError as e:
             say("channel:", e)
             return False
-        self.latest = ""
+        self.latest = self.latest_sha = ""
         self.look()
         return True
 
     def look(self):
         try:
-            if self.channel() == "dev":   # newest test build (GitHub builds every push to dev): "dev 1a2b3c4", its commit
-                req = urllib.request.Request(DEV_URL, headers={"User-Agent": "bc250", "Accept": "application/vnd.github+json"})
-                with urllib.request.urlopen(req, timeout=15) as r:
-                    self.latest = "dev " + json.loads(r.read())["object"]["sha"][:7]
+            if self.channel() == "dev":   # newest test build (GitHub builds every push to dev): its version and commit
+                def get(url):
+                    req = urllib.request.Request(url, headers={"User-Agent": "bc250", "Accept": "application/vnd.github+json"})
+                    with urllib.request.urlopen(req, timeout=15) as r:
+                        return json.loads(r.read())
+                sha = get(DEV_URL)["object"]["sha"][:7]
+                names = [a["name"] for a in get(DEV_REL_URL).get("assets", [])]
+                ver = next((n[len("bc250_power_"):-4] for n in names if n.startswith("bc250_power_v") and n.endswith(".uf2")), "")
+                self.latest, self.latest_sha = ver or "test build " + sha, sha
             else:
                 with urllib.request.urlopen(LATEST_URL, timeout=15) as r:   # leads to .../releases/tag/vX.Y.Z
                     self.latest = r.geturl().rsplit("/", 1)[-1]
@@ -663,8 +669,8 @@ class Updates:
             busy(2, 35, "One moment.")
         elif done_now or (self.finished and now - self.finished < DONE_S):
             out.update(step="done", text="Press your controller's middle button if it doesn't react.")
-        if self.latest.startswith("dev "):
-            newer = self.latest[4:] != read(SOURCE)[:7]
+        if self.channel() == "dev":
+            newer = bool(self.latest_sha) and self.latest_sha != read(SOURCE)[:7]
         else:
             newer = numbers(self.latest) > numbers(have) > ()
         out["channel"], out["source"] = self.channel(), read(SOURCE)[:7]

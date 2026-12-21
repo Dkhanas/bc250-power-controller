@@ -31,7 +31,7 @@ bt="$(git -C "$deps/bluepad32/external/btstack" rev-parse HEAD)"
 
 export PICO_SDK_PATH="$deps/pico-sdk"
 cmake -S "$here" -B "$here/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBLUEPAD32_ROOT="$deps/bluepad32" \
-    -DBC250_FW_SUFFIX="${BC250_FW_SUFFIX:-}"   # -dev for test builds
+    -DBC250_FW_SUFFIX="${BC250_FW_SUFFIX:-}"   # .dev-<commit> for test builds
 ninja -C "$here/build"
 echo
 echo "Firmware: $here/build/bc250_power.uf2"
