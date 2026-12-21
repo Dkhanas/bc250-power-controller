@@ -37,17 +37,34 @@ curl -fsSL -m 600 "$REPO/archive/$ref.tar.gz" | tar xz -C "$dir" --strip-compone
 # the Pico's firmware is built by GitHub and comes with the release, not in the source (install.sh takes it from firmware/release)
 mkdir -p "$dir/firmware/release"
 curl -fsSL -m 300 -o "$dir/firmware/release/$fw" "$REPO/releases/download/$tag/$fw" || fail "The download broke off. Try again."
-# the console part only when it changed (install.sh restarts services and the Decky plugin); the Pico's firmware always goes to
-# /etc/bc250 - the bc250-page service sends it only if it is a different one
+# Only what changed: the Pico's firmware goes to /etc/bc250, and the bc250-page service sends it to the Pico only if it is a
+# different one. The Pico goes first: installing the console part (install.sh) restarts the services and reloads the Decky panel.
 D="${BC250_ETC:-/etc/bc250}"
-if [ "$(bash "$dir/steamos/install.sh" --hash)" = "$(cat "$D/steamos-hash" 2>/dev/null)" ] && [ -f "$D/version" ]; then
-    tell "Installing…"
+PAGE="${BC250_PAGE_SOCKET:-/run/bc250-page/sock}"
+page() { curl -s -m 8 --unix-socket "$PAGE" http://bc250/local/update 2>/dev/null; }
+field() { python3 -c 'import json,sys; v=json.load(sys.stdin).get(sys.argv[1]); print("" if v is None else str(v).lower())' "$1" 2>/dev/null; }
+want="$(basename "$fw" .uf2 | sed 's/^bc250_power_//')"
+s="$(page)"
+pico_part="$(field pico_part <<< "$s")"
+[ -n "$(field pico <<< "$s")" ] || pico_part=false   # the Pico isn't there now: nothing to wait for
+put_firmware() {
     install -m 644 "$dir/firmware/release/$fw" "$D/firmware.uf2.new" && mv "$D/firmware.uf2.new" "$D/firmware.uf2" &&
-        basename "$fw" .uf2 | sed 's/^bc250_power_//' > "$D/version" && echo "$BC250_SOURCE" > "$D/source" ||
-        fail "The installation failed. Run BC-250 Setup in Desktop Mode."
-    chmod 644 "$D/version" "$D/source"
-else
-    tell "Installing…"
+        echo "$want" > "$D/version" && echo "$BC250_SOURCE" > "$D/source" && chmod 644 "$D/version" "$D/source"
+}
+if [ -f "$D/version" ] && [ -f "$D/firmware.uf2" ]; then   # installed before: the Pico can go first
+    tell "pico"
+    put_firmware || fail "The installation failed. Run BC-250 Setup in Desktop Mode."
+    if [ "$pico_part" = true ]; then
+        for _ in $(seq 150); do   # up to 5 minutes: the Pico runs it, or it will finish at the next switch-off, or it failed
+            s="$(page)"
+            [ "$(field pico <<< "$s")" = "$want" ] && [ "$(field phase <<< "$s")" = 3 ] && break   # runs it, the service is done
+            case "$(field step <<< "$s")" in ready|error) break ;; esac
+            sleep 2
+        done
+    fi
+fi
+if [ "$(bash "$dir/steamos/install.sh" --hash)" != "$(cat "$D/steamos-hash" 2>/dev/null)" ]; then
+    tell "Installing the console part…"
     bash "$dir/steamos/install.sh" </dev/null 9>&- || fail "The installation failed. Run BC-250 Setup in Desktop Mode."
 fi
 tell "done"

@@ -29,12 +29,13 @@ bash firmware/build.sh     # -> firmware/build/bc250_power.uf2 (+ bc250_partitio
 - Work goes to **`dev`**. **`master` takes only merges from `dev`** (locked on GitHub: no direct pushes).
 - **GitHub builds the firmware** (`.github/workflows/firmware.yml`); no `.uf2` files in git (`firmware/release/` is ignored, the Update
   button's downloader puts the release's file there).
-  - Push to `dev`: test build `vX.Y.Z.dev-<commit>` (`BC250_FW_SUFFIX`), published as the pre-release `dev-build`. Consoles set to *Testing*
-    in the Decky panel get it.
+  - Push to `dev`: test build `vX.Y.Z.dev-<commit>` (`BC250_FW_SUFFIX`, the last commit that changed `firmware/`), published as the
+    pre-release `dev-build` with the `## Next version (on dev)` section of `CHANGELOG.md` as its notes. Consoles set to *Testing*
+    in the Decky panel get it. Every change goes into that section as it is made.
   - Merge into `master`: if `firmware/CMakeLists.txt` has a version without a Release yet, Release `vX.Y.Z` with the firmware and
     `steamos/BC-250-Setup.desktop`. Same version = nothing published.
-- So to release: on `dev`, raise `BC250_FW_MAJOR/MINOR/PATCH` in `firmware/CMakeLists.txt` and add a `## vX.Y.Z — YYYY-MM-DD` section
-  to `CHANGELOG.md` (becomes the Release notes), then merge into `master`. PATCH 0–99: the bootrom compares only major/minor when
+- So to release: on `dev`, raise `BC250_FW_MAJOR/MINOR/PATCH` in `firmware/CMakeLists.txt` and rename `## Next version (on dev)` in
+  `CHANGELOG.md` to `## vX.Y.Z — YYYY-MM-DD` (becomes the Release notes), then merge into `master`. PATCH 0–99: the bootrom compares only major/minor when
   choosing an A/B slot (image minor = `MINOR*100 + PATCH`).
 
 ## Firmware architecture (`firmware/src/`)

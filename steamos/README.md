@@ -29,7 +29,8 @@ goes back by itself. Going back to the previous firmware on the phone page stays
 
 An update only touches what changed: the Pico only gets a different firmware, and the console part (services, Decky panel) is only
 installed again when something in `steamos/` changed (GitHub publishes a fingerprint of `steamos/`, `steamos-hash.txt`, with every
-build). The panel says before which part an update touches, and shows both versions at the bottom. Back to *Stable*: the next release replaces it.
+build). The panel says before which part an update touches, and shows both versions at the bottom. With both, the Pico goes first:
+installing the console part reloads the Decky panel. Back to *Stable*: the next release replaces it.
 
 `install.sh` from a clone (`git pull`) installs the console part only; the Pico's firmware isn't in git any more.
 

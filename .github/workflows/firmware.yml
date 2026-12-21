@@ -68,10 +68,16 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # one pre-release that always holds the newest dev build; the tag points at the commit it was built from
+          # notes: what is new since the last release = the "## Next version (on dev)" section of CHANGELOG.md
+          {
+            echo "Newest build of the dev branch (${GITHUB_SHA::7}). For testing: may have bugs. Consoles set to Testing in the Decky panel get it."
+            echo
+            echo "### New since the last release"
+            awk '/^## Next version/ {p=1; next} /^## |^---/ {p=0} p' CHANGELOG.md
+          } > notes.md
           gh release delete dev-build --yes --cleanup-tag 2>/dev/null || true
           gh release create dev-build "bc250_power_${V}.uf2" steamos/BC-250-Setup.desktop steamos-hash.txt --prerelease \
-            --target "$GITHUB_SHA" --title "Test build $V" \
-            --notes "Newest build of the dev branch (${GITHUB_SHA::7}). For testing: may have bugs. Consoles set to Testing in the Decky panel get it."
+            --target "$GITHUB_SHA" --title "Test build $V" --notes-file notes.md
 
       - name: Release
         if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'

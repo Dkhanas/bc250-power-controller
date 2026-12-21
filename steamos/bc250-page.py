@@ -44,6 +44,7 @@ WIFI_SOCKET = os.environ.get("BC250_WIFI_SOCKET", "/run/bc250-wifi.sock")   # ro
 FIRMWARE = os.environ.get("BC250_FIRMWARE", "/etc/bc250/firmware.uf2")     # from install.sh, with its version next to it:
 VERSION = os.environ.get("BC250_VERSION", "/etc/bc250/version")
 STATE = os.path.join(os.environ.get("STATE_DIRECTORY", "/tmp"), "firmware.json")   # how far the Pico's update got
+PARTS = os.path.join(os.environ.get("STATE_DIRECTORY", "/tmp"), "parts.json")      # which parts the running update touches
 UPDATE_SOCKET = os.environ.get("BC250_UPDATE_SOCKET", "/run/bc250-update.sock")    # root: bc250-update.sh
 UPDATE_STATUS = os.environ.get("BC250_UPDATE_STATUS", "/run/bc250-update/status")  # what it is doing, one line
 LATEST_URL = os.environ.get("BC250_LATEST_URL", "https://github.com/Dkhanas/bc250-power-controller/releases/latest")
@@ -463,6 +464,12 @@ class Updates:
 
     def start(self):
         """The Update button: the root helper downloads the release and runs its install.sh."""
+        s = self.state()   # remember which parts this update touches: the panel shows the same steps until it is done
+        try:
+            with open(PARTS, "w", encoding="utf-8") as f:
+                json.dump({"console_part": s["console_part"], "pico_part": s["pico_part"]}, f)
+        except OSError:
+            pass
         try:
             with socket.socket(socket.AF_UNIX) as s:
                 s.settimeout(5)
@@ -645,7 +652,8 @@ class Updates:
 
     def state(self):
         """For the panel. step: "" nothing, busy, ready (finishes at the next switch-off), done, error. While busy: phase 0 download,
-        1 console, 2 Pico, 3 Pico restarts, and percent for all of it together."""
+        1 Pico, 2 Pico restarts, 3 console (the Pico goes first: installing the console part reloads the Decky panel), and percent
+        for all of it together."""
         have, status = read(VERSION), self.app.status
         st = self.firmware_state()
         staged = status.get("fw", {}).get("staged")
@@ -669,14 +677,20 @@ class Updates:
         def busy(phase, percent, text):
             out.update(step="busy", phase=phase, percent=int(percent), text=text)
 
-        if doing and not doing.startswith(("done", "error")):
-            first = doing.startswith("Downloading")
-            busy(0 if first else 1, 4 if first else 15, doing)
+        pico_phase = doing.startswith("pico") or not doing or doing.startswith("done")   # the updater waits for the Pico, or is done
+        if doing.startswith("Downloading"):
+            busy(0, 4, doing)
+        elif doing and not pico_phase and not doing.startswith("error"):
+            busy(3, 85, doing)   # the console part
         elif self.step == "send":
-            busy(2, 35 + self.percent * 0.45, "Controllers may lag a little.")
+            busy(1, 10 + self.percent * 0.5, "Controllers may lag a little.")
         elif self.step == "restart":
             gone = now - self.restart_at
-            busy(3, 80 + max(0, min(18, gone * 0.6)), "Controllers stop for about 20 seconds. Then press their middle button.")
+            busy(2, 60 + max(0, min(20, gone * 0.7)), "Controllers stop for about 20 seconds. Then press their middle button.")
+        elif doing.startswith("pico") and waiting:
+            busy(1, 10, "One moment.")
+        elif doing.startswith("pico"):
+            busy(3, 82, "Next: the console part. This panel reloads.")
         elif doing.startswith("error"):
             out.update(step="error", text=doing.partition(" ")[2])
         elif staged:
@@ -684,7 +698,7 @@ class Updates:
         elif self.failed:
             out.update(step="error", text=self.failed)
         elif waiting:
-            busy(2, 35, "One moment.")
+            busy(1, 10, "One moment.")
         elif self.finished and now - self.finished < DONE_S:
             out.update(step="done", text="Press your controller's middle button if it doesn't react.")
         elif done_now:
@@ -703,6 +717,11 @@ class Updates:
             newer = False   # e.g. only the notes changed: nothing to install
         src = read(SOURCE)
         out["console"] = src if re.fullmatch(r"v[0-9.]+", src) else "dev-" + src[:7] if src else ""
+        if out["step"] in ("busy", "ready"):   # the steps of the running update stay as they were at its start
+            try:
+                out.update(json.loads(read(PARTS) or "{}"))
+            except ValueError:
+                pass
         if self.channel() == "dev" and newer and not out["pico_part"]:
             out["latest"] = "A console update"   # same firmware, only the console part changed
         if newer and out["step"] == "done":

@@ -11,7 +11,8 @@ Paired controllers and settings survive an update.
   "dev 1a2b3c4".
 - **An update only touches what changed.** Only the console part changed: the Pico isn't updated, the controllers don't stop. Only
   the firmware changed: the console part isn't installed again (no Decky reload). The panel says before which part an update
-  touches ("Console only", "Pico only", "Console and Pico"), and shows both versions at the bottom.
+  touches ("Console only", "Pico only", "Console and Pico"), and shows both versions at the bottom. With both, the Pico goes first,
+  then the console part (that one reloads the Decky panel).
 - **Home Assistant is removed** (it was hidden already). A broker and login saved on the Pico are wiped.
 - Old version numbers (v9 to v12) aren't understood any more. A Pico still on one: install v1.0.0 or newer from the phone page.
 

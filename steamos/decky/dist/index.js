@@ -310,7 +310,7 @@ function WifiModal({ closeModal, current }) {
         window.SP_REACT.createElement(DFL.DialogBody, null, body));
 }
 // The whole panel while an update runs: how far, what is done, what comes next
-const PHASES = ["Download", "Console", "Pico", "Pico restarts"];
+const PHASES = ["Download", "Pico", "Pico restarts", "Console"]; // the Pico first: the console part reloads this panel
 function UpdateScreen({ u }) {
     const phase = u.phase ?? 0, percent = u.percent ?? 0;
     return (window.SP_REACT.createElement(DFL.PanelSection, null,
@@ -323,7 +323,7 @@ function UpdateScreen({ u }) {
                     " %"),
                 window.SP_REACT.createElement("div", { style: { height: 8, borderRadius: 4, background: "rgba(255,255,255,.15)", margin: "14px 0", overflow: "hidden" } },
                     window.SP_REACT.createElement("div", { style: { width: percent + "%", height: "100%", borderRadius: 4, background: "#1a9fff", transition: "width 2s linear" } })),
-                window.SP_REACT.createElement("div", { style: { textAlign: "left", margin: "0 auto", width: "fit-content" } }, PHASES.map((name, i) => ({ name, i })).filter(({ i }) => !(i === 1 && u.console_part === false) && !(i >= 2 && u.pico_part === false))
+                window.SP_REACT.createElement("div", { style: { textAlign: "left", margin: "0 auto", width: "fit-content" } }, PHASES.map((name, i) => ({ name, i })).filter(({ i }) => !(i === 3 && u.console_part === false) && !((i === 1 || i === 2) && u.pico_part === false))
                     .map(({ name, i }, n) => window.SP_REACT.createElement("div", { key: name, style: { display: "flex", alignItems: "center", gap: 10, padding: "5px 0", opacity: i > phase ? 0.45 : 1 } },
                     window.SP_REACT.createElement("span", { style: { width: 20, height: 20, borderRadius: "50%", flex: "none", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11,
                             background: i < phase ? GREEN : i === phase ? "#1a9fff" : "rgba(255,255,255,.2)" } }, i < phase ? window.SP_REACT.createElement(FaCheck, null) : n + 1),
