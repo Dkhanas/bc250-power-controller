@@ -95,6 +95,8 @@ function FaWifi (props) {
   return GenIcon({"attr":{"viewBox":"0 0 320 512"},"child":[{"tag":"path","attr":{"d":"M272 0H48C21.5 0 0 21.5 0 48v416c0 26.5 21.5 48 48 48h224c26.5 0 48-21.5 48-48V48c0-26.5-21.5-48-48-48zM160 480c-17.7 0-32-14.3-32-32s14.3-32 32-32 32 14.3 32 32-14.3 32-32 32zm112-108c0 6.6-5.4 12-12 12H60c-6.6 0-12-5.4-12-12V60c0-6.6 5.4-12 12-12h200c6.6 0 12 5.4 12 12v312z"},"child":[]}]})(props);
 }function FaMicrochip (props) {
   return GenIcon({"attr":{"viewBox":"0 0 512 512"},"child":[{"tag":"path","attr":{"d":"M416 48v416c0 26.51-21.49 48-48 48H144c-26.51 0-48-21.49-48-48V48c0-26.51 21.49-48 48-48h224c26.51 0 48 21.49 48 48zm96 58v12a6 6 0 0 1-6 6h-18v6a6 6 0 0 1-6 6h-42V88h42a6 6 0 0 1 6 6v6h18a6 6 0 0 1 6 6zm0 96v12a6 6 0 0 1-6 6h-18v6a6 6 0 0 1-6 6h-42v-48h42a6 6 0 0 1 6 6v6h18a6 6 0 0 1 6 6zm0 96v12a6 6 0 0 1-6 6h-18v6a6 6 0 0 1-6 6h-42v-48h42a6 6 0 0 1 6 6v6h18a6 6 0 0 1 6 6zm0 96v12a6 6 0 0 1-6 6h-18v6a6 6 0 0 1-6 6h-42v-48h42a6 6 0 0 1 6 6v6h18a6 6 0 0 1 6 6zM30 376h42v48H30a6 6 0 0 1-6-6v-6H6a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6h18v-6a6 6 0 0 1 6-6zm0-96h42v48H30a6 6 0 0 1-6-6v-6H6a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6h18v-6a6 6 0 0 1 6-6zm0-96h42v48H30a6 6 0 0 1-6-6v-6H6a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6h18v-6a6 6 0 0 1 6-6zm0-96h42v48H30a6 6 0 0 1-6-6v-6H6a6 6 0 0 1-6-6v-12a6 6 0 0 1 6-6h18v-6a6 6 0 0 1 6-6z"},"child":[]}]})(props);
+}function FaMemory (props) {
+  return GenIcon({"attr":{"viewBox":"0 0 640 512"},"child":[{"tag":"path","attr":{"d":"M640 130.94V96c0-17.67-14.33-32-32-32H32C14.33 64 0 78.33 0 96v34.94c18.6 6.61 32 24.19 32 45.06s-13.4 38.45-32 45.06V320h640v-98.94c-18.6-6.61-32-24.19-32-45.06s13.4-38.45 32-45.06zM224 256h-64V128h64v128zm128 0h-64V128h64v128zm128 0h-64V128h64v128zM0 448h64v-26.67c0-8.84 7.16-16 16-16s16 7.16 16 16V448h128v-26.67c0-8.84 7.16-16 16-16s16 7.16 16 16V448h128v-26.67c0-8.84 7.16-16 16-16s16 7.16 16 16V448h128v-26.67c0-8.84 7.16-16 16-16s16 7.16 16 16V448h64v-96H0v96z"},"child":[]}]})(props);
 }function FaLock (props) {
   return GenIcon({"attr":{"viewBox":"0 0 448 512"},"child":[{"tag":"path","attr":{"d":"M400 224h-24v-72C376 68.2 307.8 0 224 0S72 68.2 72 152v72H48c-26.5 0-48 21.5-48 48v192c0 26.5 21.5 48 48 48h352c26.5 0 48-21.5 48-48V272c0-26.5-21.5-48-48-48zm-104 0H152v-72c0-39.7 32.3-72 72-72s72 32.3 72 72v72z"},"child":[]}]})(props);
 }function FaGamepad (props) {
@@ -160,8 +162,11 @@ function Battery({ c }) {
 }
 // Connected first, then by name
 const sorted = (list) => [...list].sort((a, b) => Number(b.conn) - Number(a.conn) || a.name.localeCompare(b.name) || (a.addr < b.addr ? -1 : 1));
-function Tile({ icon, value, unit, hot, label }) {
-    const color = hot && value !== null ? (value >= hot ? RED : value >= hot - 10 ? YELLOW : undefined) : undefined;
+// hot: red from this value up; low: red below this value (yellow comes a bit earlier)
+function Tile({ icon, value, unit, hot, low, label }) {
+    const color = typeof value !== "number" ? undefined
+        : hot ? (value >= hot ? RED : value >= hot - 10 ? YELLOW : undefined)
+            : low ? (value < low ? RED : value < low + 0.5 ? YELLOW : undefined) : undefined;
     return window.SP_REACT.createElement("div", { style: { flex: 1, minWidth: 0, textAlign: "center", padding: "9px 2px 8px", borderRadius: 8, background: "rgba(255,255,255,.07)" } },
         window.SP_REACT.createElement("div", { style: { fontSize: 14, color: MUTED, height: 18, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } },
             icon,
@@ -169,7 +174,7 @@ function Tile({ icon, value, unit, hot, label }) {
                 " ",
                 label)),
         window.SP_REACT.createElement("div", { style: { fontSize: 17, fontWeight: 700, color, whiteSpace: "nowrap" } },
-            value ?? "–",
+            low && typeof value === "number" ? value.toFixed(1) : value ?? "–",
             window.SP_REACT.createElement("span", { style: { fontSize: 11, fontWeight: 400, color: MUTED } },
                 " ",
                 unit)));
@@ -530,6 +535,10 @@ function Content() {
                     window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaThermometerHalf, null), value: t.gpu, unit: "\u00B0C", hot: 85 }),
                     window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaMicrochip, null), value: t.cpu, unit: "\u00B0C", hot: 90 }),
                     window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaBolt, null), value: t.watt, unit: "W" }))),
+            (s.vram || s.ram_free != null) && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
+                window.SP_REACT.createElement("div", { style: { display: "flex", gap: 6, padding: "0 0 6px" } },
+                    s.vram && window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaMemory, null), label: "VRAM", value: s.vram.used.toFixed(1), unit: `/ ${s.vram.total.toFixed(1)} GB` }),
+                    s.ram_free != null && window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaMemory, null), label: "Free RAM", value: s.ram_free, unit: "GB", low: 0.7 }))),
             !!s.fans?.length && window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement("div", { style: { display: "flex", gap: 6, padding: "0 0 8px" } }, s.fans.map((f) => window.SP_REACT.createElement("div", { key: f.name, style: { flex: 1, minWidth: 0, display: "flex" } },
                     window.SP_REACT.createElement(Tile, { icon: window.SP_REACT.createElement(FaFan, null), label: f.name, value: f.rpm, unit: "rpm" }))))),
@@ -562,6 +571,9 @@ function Content() {
         window.SP_REACT.createElement(DFL.PanelSection, null,
             window.SP_REACT.createElement(DFL.PanelSectionRow, null,
                 window.SP_REACT.createElement("div", { style: { textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" } },
+                    s.disk_free != null && window.SP_REACT.createElement("div", null,
+                        s.disk_free,
+                        " GB free on the disk"),
                     s.update?.console ? `Console ${s.update.console} · ` : "",
                     "Pico ",
                     st.version)))));

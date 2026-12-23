@@ -120,7 +120,7 @@ Pico goes on with the page. The PIN applies here too. Port 80 must be free.
 
 ## Decky plugin
 Game Mode: **...** button, plug icon, **BC-250**. Needs [Decky Loader](https://decky.xyz) and firmware v1.0.0 or newer.
-Shows the controllers (battery, Xbox signal), temperatures and every fan (a third one appears once it is connected), pairs a new controller, and changes "Turn off when not
+Shows the controllers (battery, Xbox signal), temperatures, every fan (a third one appears once it is connected) and VRAM in use (the part set aside for graphics plus what it borrows from RAM), free RAM (yellow, then red when little is left) and free disk space, pairs a new controller, and changes "Turn off when not
 used", sounds and the Pico's Wi-Fi. It asks the `bc250-page` service, which talks to the Pico over USB.
 
 **Phone page:** says if the Pico's Wi-Fi works. **Test connection** tries it; if it doesn't work, the button is **Use this console's

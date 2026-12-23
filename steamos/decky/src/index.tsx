@@ -5,7 +5,7 @@ import {
 } from "@decky/ui";
 import { useEffect, useRef, useState, type CSSProperties, type JSX as ReactJSX, type ReactNode } from "react";
 import {
-  FaBatteryEmpty, FaBatteryFull, FaBatteryHalf, FaBatteryQuarter, FaBatteryThreeQuarters, FaBolt, FaCheck, FaClock, FaDownload, FaFan, FaGamepad, FaLock, FaMicrochip, FaMobileAlt, FaPlug, FaPowerOff, FaThermometerHalf, FaVolumeUp, FaWifi,
+  FaBatteryEmpty, FaBatteryFull, FaBatteryHalf, FaBatteryQuarter, FaBatteryThreeQuarters, FaBolt, FaCheck, FaClock, FaDownload, FaFan, FaGamepad, FaLock, FaMemory, FaMicrochip, FaMobileAlt, FaPlug, FaPowerOff, FaThermometerHalf, FaVolumeUp, FaWifi,
 } from "react-icons/fa";
 
 declare global { namespace JSX {   // for <div>, <svg> and children
@@ -35,7 +35,9 @@ interface Temps { gpu: number | null; cpu: number | null; watt: number | null; f
 interface Update { version: string; latest: string; available: boolean; step: string; text: string; percent: number | null; phase: number | null;
   channel?: string; source?: string; console?: string; pico?: string; console_part?: boolean; pico_part?: boolean }
 interface Fan { name: string; rpm: number }
-interface State { fans?: Fan[]; update?: Update | null; error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
+interface Vram { used: number; total: number }   // GB
+interface State { vram?: Vram | null; ram_free?: number | null; disk_free?: number | null;   // GB
+  fans?: Fan[]; update?: Update | null; error: string; status: Status | null; settings?: Settings | null; temps: Temps | null }
 
 const getState = callable<[with_settings: boolean], State>("get_state");
 const setSetting = callable<[key: string, value: number], boolean>("set_setting");
@@ -83,11 +85,14 @@ function Battery({ c }: { c: Controller }) {
 const sorted = (list: Controller[]) => [...list].sort((a, b) =>
   Number(b.conn) - Number(a.conn) || a.name.localeCompare(b.name) || (a.addr < b.addr ? -1 : 1));
 
-function Tile({ icon, value, unit, hot, label }: { icon: ReactNode; value: number | null; unit: string; hot?: number; label?: string }) {
-  const color = hot && value !== null ? (value >= hot ? RED : value >= hot - 10 ? YELLOW : undefined) : undefined;
+// hot: red from this value up; low: red below this value (yellow comes a bit earlier)
+function Tile({ icon, value, unit, hot, low, label }: { icon: ReactNode; value: number | string | null; unit: string; hot?: number; low?: number; label?: string }) {
+  const color = typeof value !== "number" ? undefined
+    : hot ? (value >= hot ? RED : value >= hot - 10 ? YELLOW : undefined)
+    : low ? (value < low ? RED : value < low + 0.5 ? YELLOW : undefined) : undefined;
   return <div style={{ flex: 1, minWidth: 0, textAlign: "center", padding: "9px 2px 8px", borderRadius: 8, background: "rgba(255,255,255,.07)" }}>
     <div style={{ fontSize: 14, color: MUTED, height: 18, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{icon}{label && <span style={{ fontSize: 11 }}> {label}</span>}</div>
-    <div style={{ fontSize: 17, fontWeight: 700, color, whiteSpace: "nowrap" }}>{value ?? "–"}<span style={{ fontSize: 11, fontWeight: 400, color: MUTED }}> {unit}</span></div>
+    <div style={{ fontSize: 17, fontWeight: 700, color, whiteSpace: "nowrap" }}>{low && typeof value === "number" ? value.toFixed(1) : value ?? "–"}<span style={{ fontSize: 11, fontWeight: 400, color: MUTED }}> {unit}</span></div>
   </div>;
 }
 
@@ -419,6 +424,12 @@ function Content() {
             <Tile icon={<FaBolt />} value={t.watt} unit="W" />
           </div>
         </PanelSectionRow>}
+        {(s.vram || s.ram_free != null) && <PanelSectionRow>
+          <div style={{ display: "flex", gap: 6, padding: "0 0 6px" }}>
+            {s.vram && <Tile icon={<FaMemory />} label="VRAM" value={s.vram.used.toFixed(1)} unit={`/ ${s.vram.total.toFixed(1)} GB`} />}
+            {s.ram_free != null && <Tile icon={<FaMemory />} label="Free RAM" value={s.ram_free} unit="GB" low={0.7} />}
+          </div>
+        </PanelSectionRow>}
         {!!s.fans?.length && <PanelSectionRow>
           <div style={{ display: "flex", gap: 6, padding: "0 0 8px" }}>
             {s.fans.map((f) => <div key={f.name} style={{ flex: 1, minWidth: 0, display: "flex" }}><Tile icon={<FaFan />} label={f.name} value={f.rpm} unit="rpm" /></div>)}
@@ -468,6 +479,7 @@ function Content() {
       {s.update && <><Gap /><UpdateSection u={s.update} /></>}
       <PanelSection>
         <PanelSectionRow><div style={{ textAlign: "center", fontSize: 12, color: MUTED, padding: "8px 0" }}>
+          {s.disk_free != null && <div>{s.disk_free} GB free on the disk</div>}
           {s.update?.console ? `Console ${s.update.console} · ` : ""}Pico {st.version}</div></PanelSectionRow>
       </PanelSection>
     </>

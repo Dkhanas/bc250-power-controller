@@ -10,6 +10,7 @@ import glob
 import http.client
 import json
 import os
+import shutil
 import socket
 import time
 import urllib.parse
@@ -102,6 +103,48 @@ def fans():
         if path in _fans_seen:
             out.append({"name": FAN_NAMES.get(label, label.replace("System ", "")), "rpm": rpm})
     return out
+
+
+DRM = os.environ.get("BC250_DRM", "/sys/class/drm")
+
+
+def vram():
+    """Graphics memory in GB, read live: {"used": 6.4, "total": 8.3}, None if the driver doesn't say. The BC-250 has one memory for
+    everything: a small part is set aside as VRAM and the graphics chip borrows the rest from RAM (GTT), so both count."""
+    for dev in sorted(glob.glob(os.path.join(DRM, "card[0-9]*", "device"))):
+        try:
+            n = {}
+            for key in ("vram_used", "gtt_used", "vram_total", "gtt_total"):
+                with open(os.path.join(dev, "mem_info_" + key)) as f:
+                    n[key] = int(f.read().strip())
+        except (OSError, ValueError):   # a screen connector, or not amdgpu
+            continue
+        return {"used": round((n["vram_used"] + n["gtt_used"]) / 2**30, 1),
+                "total": round((n["vram_total"] + n["gtt_total"]) / 2**30, 1)}
+    return None
+
+
+MEMINFO = os.environ.get("BC250_MEMINFO", "/proc/meminfo")
+
+
+def ram_free():
+    """RAM that games can still get, in GB (MemAvailable: free, or in use only as a cache). None if it can't be read."""
+    try:
+        with open(MEMINFO) as f:
+            for line in f:
+                if line.startswith("MemAvailable:"):
+                    return round(int(line.split()[1]) / 2**20, 1)
+    except (OSError, ValueError, IndexError):
+        pass
+    return None
+
+
+def disk_free():
+    """Free space in GB where Steam installs games (the home folder's disk), None if it can't be read."""
+    try:
+        return round(shutil.disk_usage(HOME).free / 2**30)
+    except OSError:
+        return None
 
 
 class AutoOffWarner:
@@ -258,7 +301,9 @@ class Plugin:
 
     async def get_state(self, with_settings=False):
         status, err = await self._request("GET", "/api/status")
-        out = {"error": err, "status": status, "temps": await asyncio.to_thread(temps), "fans": await asyncio.to_thread(fans)}
+        out = {"error": err, "status": status, "temps": await asyncio.to_thread(temps), "fans": await asyncio.to_thread(fans),
+               "vram": await asyncio.to_thread(vram), "ram_free": await asyncio.to_thread(ram_free),
+               "disk_free": await asyncio.to_thread(disk_free)}
         out["update"], _ = await self._request("GET", "/local/update")
         if with_settings and not err:
             out["settings"], out["error"] = await self._request("GET", "/api/settings")

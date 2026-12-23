@@ -3,6 +3,12 @@
 Each GitHub Release shows the section of the same name below. How to flash: [`firmware/README.md`](firmware/README.md#flash-it).
 Paired controllers and settings survive an update.
 
+## Next version (on dev)
+- **Decky shows VRAM in use**, above the fans: used / total in GB. It counts the part set aside for graphics plus what the graphics
+  chip borrows from RAM, where games really live on the BC-250. Not tested on the console yet.
+- **Decky shows free RAM**, next to VRAM: yellow below 1.2 GB, red below 0.7 GB, when games start to stutter. **Free disk space** is
+  at the bottom of the panel. Not tested on the console yet.
+
 ## v1.1.0 — 2026-12-21
 - **Decky: everything about updates in one place**, at the bottom of the panel: what's installed, the Update or Check for updates
   button, and *Get*: Stable versions or Test versions (dev branch). More space between the blocks.
